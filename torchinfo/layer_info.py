@@ -20,6 +20,9 @@ except ImportError:
 
 
 DETECTED_INPUT_OUTPUT_TYPES = Sequence[Any] | Mapping[Any, torch.Tensor] | torch.Tensor
+# Some modules do the computation themselves using parameters
+# or the parameters of children. Treat these as layers.
+LAYER_MODULES = (torch.nn.MultiheadAttention,)
 
 
 class LayerInfo:
@@ -48,7 +51,9 @@ class LayerInfo:
         self.executed = False
         self.parent_info = parent_info
         self.var_name = var_name
-        self.is_leaf_layer = not any(self.module.children())
+        self.is_leaf_layer = not any(self.module.children()) or isinstance(
+            self.module, LAYER_MODULES
+        )
         self.contains_lazy_param = False
 
         # Statistics
@@ -221,7 +226,11 @@ class LayerInfo:
 
             # RNN modules have inner weights such as weight_ih_l0
             # Don't show parameters for the overall model, show for individual layers
-            if self.parent_info is not None or "." not in name:
+            if (
+                self.parent_info is not None
+                or "." not in name
+                or isinstance(self.module, LAYER_MODULES)
+            ):
                 self.inner_layers[name] = {
                     ColumnSettings.KERNEL_SIZE: str(ksize),
                     ColumnSettings.NUM_PARAMS: f"├─{cur_params:,}",
@@ -236,7 +245,8 @@ class LayerInfo:
     def get_direct_param_ids(self) -> list[tuple[int, int, int, bool]]:
         """
         Return (param_tensor_id, num_params, param_bytes, is_trainable) for each
-        parameter owned *directly* by this module (recurse=False), applying the
+        parameter owned *directly* by this module (recurse=False, or recurse=True
+        for LAYER_MODULES whose children are omitted from traversal), applying the
         same mask/lazy handling as calculate_num_params.
 
         Used to compute deduplicated global totals: a single tensor referenced by
@@ -247,7 +257,9 @@ class LayerInfo:
         a tensor is shared across distinct modules.
         """
         contributions = []
-        for name, param in self.module.named_parameters(recurse=False):
+        for name, param in self.module.named_parameters(
+            recurse=isinstance(self.module, LAYER_MODULES)
+        ):
             if is_lazy(param):
                 continue  # type: ignore[unreachable]
             cur_params, _ = self.get_param_count(self.module, name, param)
@@ -289,7 +301,9 @@ class LayerInfo:
                     self.macs += self.output_size[0] * cur_params
             # RNN modules have inner weights such as weight_ih_l0
             elif "weight" in name or "bias" in name:
-                if isinstance(self.module, (nn.RNNBase, nn.RNNCellBase)):
+                if isinstance(
+                    self.module, (nn.RNNBase, nn.RNNCellBase, *LAYER_MODULES)
+                ):
                     # Each position before the feature dimension is one step:
                     # (L, N, H), (N, L, H), unbatched (L, H), packed
                     # (sum(lengths), H) or cell (N, H) outputs.

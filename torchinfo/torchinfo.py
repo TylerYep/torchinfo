@@ -13,13 +13,9 @@ from torch.utils.hooks import RemovableHandle
 
 from .enums import ColumnSettings, Mode, RowSettings, Verbosity
 from .formatting import FormattingOptions
-from .layer_info import LayerInfo, get_children_layers, prod
+from .layer_info import LAYER_MODULES, LayerInfo, get_children_layers, prod
 from .model_statistics import ModelStatistics
 
-# Some modules do the computation themselves using parameters
-# or the parameters of children. Treat these as layers.
-# TODO: figure out a test case for this
-LAYER_MODULES = (torch.nn.MultiheadAttention,)
 # These modules are not recorded during a forward pass. Handle them separately.
 WRAPPER_MODULES = (ScriptModule,)
 
@@ -786,11 +782,12 @@ def apply_hooks(
         # subsequent the module children stack calls in the encountered order.
         # Note: module.named_modules(remove_duplicate=False) doesn't work for
         # some unknown reason (infinite recursion)
-        stack += [
-            (name, mod, curr_depth + 1, global_layer_info[module_id])
-            for name, mod in reversed(module._modules.items())
-            if mod is not None
-        ]
+        if not isinstance(module, LAYER_MODULES):
+            stack += [
+                (name, mod, curr_depth + 1, global_layer_info[module_id])
+                for name, mod in reversed(module._modules.items())
+                if mod is not None
+            ]
     return summary_list, global_layer_info, hooks
 
 
