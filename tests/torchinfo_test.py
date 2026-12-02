@@ -849,3 +849,65 @@ def test_rnn_mult_adds_count_each_step(
 
     num_params = sum(param.numel() for param in model.parameters())
     assert results.total_mult_adds == steps * num_params
+
+
+def test_multihead_attention_leaf_and_macs() -> None:
+    # Regression test for #226 and #164: MultiheadAttention owns a child
+    # NonDynamicallyQuantizableLinear (out_proj) whose weights are used directly
+    # without calling its forward(), so MultiheadAttention must be treated as a
+    # leaf layer for MACs, output bytes, and no-input parameter summaries.
+    class MultiheadAttentionWrapper(nn.Module):
+        def __init__(
+            self, embed_dim: int, num_heads: int, *, batch_first: bool
+        ) -> None:
+            super().__init__()
+            self.attn = nn.MultiheadAttention(
+                embed_dim, num_heads, batch_first=batch_first
+            )
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            out: torch.Tensor
+            out, _ = self.attn(x, x, x)
+            return out
+
+    model = MultiheadAttentionWrapper(16, 4, batch_first=True)
+    expected_params = sum(p.numel() for p in model.parameters())
+
+    no_input = summary(model, verbose=0)
+    assert len(no_input.summary_list) == 2
+    assert no_input.summary_list[1].is_leaf_layer
+    assert no_input.summary_list[1].num_params == expected_params
+    assert no_input.total_params == expected_params
+
+    x = torch.randn(2, 5, 16)
+    with_input = summary(model, input_data=[x], verbose=0)
+    mha_info = with_input.summary_list[1]
+    assert mha_info.is_leaf_layer
+    assert mha_info.macs == 2 * 5 * expected_params
+    assert with_input.total_mult_adds == mha_info.macs
+    assert with_input.total_output_bytes == mha_info.output_bytes * 2
+    assert mha_info.output_bytes > 0
+
+    unbatched = nn.MultiheadAttention(16, 4)
+    unbatched_res = summary(unbatched, input_data=[torch.randn(5, 16)] * 3, verbose=0)
+    assert len(unbatched_res.summary_list[0].inner_layers) == 4
+    assert unbatched_res.total_mult_adds == 5 * expected_params
+
+    encoder = nn.TransformerEncoder(
+        nn.TransformerEncoderLayer(
+            d_model=16, nhead=4, dim_feedforward=32, batch_first=True
+        ),
+        num_layers=1,
+    )
+    enc_res = summary(encoder, input_size=(2, 5, 16), verbose=0)
+    assert enc_res.total_mult_adds == sum(
+        layer.macs for layer in enc_res.summary_list if layer.is_leaf_layer
+    )
+    mha_layers = [
+        layer
+        for layer in enc_res.summary_list
+        if isinstance(layer.module, nn.MultiheadAttention)
+    ]
+    assert len(mha_layers) == 1
+    assert mha_layers[0].is_leaf_layer
+    assert mha_layers[0].macs == 2 * 5 * expected_params
