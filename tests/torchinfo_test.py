@@ -849,3 +849,73 @@ def test_rnn_mult_adds_count_each_step(
 
     num_params = sum(param.numel() for param in model.parameters())
     assert results.total_mult_adds == steps * num_params
+
+
+def test_missing_element_size() -> None:
+    # Regression test for #204: custom tensor objects with size() but no
+    # element_size() should report their shape with 0 element bytes instead of
+    # raising AttributeError or TypeError.
+    class SizedOnlyTensor:
+        def __init__(self, shape: torch.Size) -> None:
+            self._shape = shape
+
+        def size(self) -> torch.Size:
+            return self._shape
+
+    class IndexableSizedOnlyTensor(SizedOnlyTensor):
+        def __getitem__(self, idx: int) -> Any:
+            return self
+
+    class SizedWithBytesTensor(SizedOnlyTensor):
+        def element_size(self) -> int:
+            return 4
+
+    class SizedDataWrapper:
+        def __init__(self, shape: torch.Size) -> None:
+            self.data = SizedOnlyTensor(shape)
+
+    class LiftLayer(nn.Module):
+        def __init__(self, mode: str) -> None:
+            super().__init__()
+            self.mode = mode
+
+        def forward(self, x: torch.Tensor) -> Any:
+            if self.mode == "wrap_data":
+                return SizedDataWrapper(x.size())
+            if self.mode == "indexable":
+                return IndexableSizedOnlyTensor(x.size())
+            if self.mode == "with_bytes":
+                return SizedWithBytesTensor(x.size())
+            if self.mode == "tuple":
+                return (SizedOnlyTensor(x.size()),)
+            return SizedOnlyTensor(x.size())
+
+    class ConsumeLayer(nn.Module):
+        def forward(self, x: Any) -> torch.Tensor:
+            if isinstance(x, tuple):
+                x = x[0]
+            shape = x.data.size() if hasattr(x, "data") else x.size()
+            return torch.zeros(shape)
+
+    class CustomTensorModel(nn.Module):
+        def __init__(self, mode: str) -> None:
+            super().__init__()
+            self.lift = LiftLayer(mode)
+            self.consume = ConsumeLayer()
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            out: torch.Tensor = self.consume(self.lift(x))
+            return out
+
+    for mode in ("direct", "wrap_data", "indexable", "tuple"):
+        result = summary(CustomTensorModel(mode), input_size=(2, 3, 4), verbose=0)
+        assert result.summary_list[1].output_size == [2, 3, 4]
+        assert result.summary_list[1].output_bytes == 0
+        assert result.summary_list[2].input_size == [2, 3, 4]
+
+    bytes_result = summary(
+        CustomTensorModel("with_bytes"), input_size=(2, 3, 4), verbose=0
+    )
+    assert bytes_result.summary_list[1].output_size == [2, 3, 4]
+    assert bytes_result.summary_list[1].output_bytes == 2 * 3 * 4 * 4
+    assert bytes_result.summary_list[2].input_size == [2, 3, 4]

@@ -94,6 +94,7 @@ class LayerInfo:
         Returns the corrected shape of `inputs` and the size of
         a single element in bytes.
         """
+        size: list[Any]
         if inputs is None:
             size, elem_bytes = [], 0
 
@@ -102,10 +103,9 @@ class LayerInfo:
             isinstance(inputs, (list, tuple))
             and inputs
             and hasattr(inputs[0], "data")
-            and hasattr(inputs[0].data, "size")
+            and _has_callable_size(inputs[0].data)
         ):
-            size = list(inputs[0].data.size())
-            elem_bytes = inputs[0].data.element_size()
+            size, elem_bytes = _get_sized_object_size(inputs[0].data)
             if batch_dim is not None:
                 size = [*size[:batch_dim], 1, *size[batch_dim + 1 :]]
 
@@ -131,6 +131,14 @@ class LayerInfo:
         elif isinstance(inputs, torch.distributions.Distribution):
             size = list(inputs.batch_shape + inputs.event_shape)
             elem_bytes = 0
+
+        elif hasattr(inputs, "data") and _has_callable_size(inputs.data):
+            size, elem_bytes = _get_sized_object_size(inputs.data)
+            if batch_dim is not None:
+                size = [*size[:batch_dim], 1, *size[batch_dim + 1 :]]
+
+        elif _has_callable_size(inputs):
+            size, elem_bytes = _get_sized_object_size(inputs)
 
         else:
             raise TypeError(
@@ -405,6 +413,20 @@ class LayerInfo:
         return self._leftover("param_bytes")
 
 
+def _has_callable_size(obj: Any) -> bool:
+    return hasattr(obj, "size") and callable(obj.size)
+
+
+def _get_sized_object_size(obj: Any) -> tuple[list[int], int]:
+    """Return (shape, element_size) for an object with a callable size() method."""
+    elem_bytes = (
+        int(obj.element_size())
+        if hasattr(obj, "element_size") and callable(obj.element_size)
+        else 0
+    )
+    return [int(dim) for dim in obj.size()], elem_bytes
+
+
 def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], int]:
     """Flattens nested list size."""
     if hasattr(inputs, "tensors"):
@@ -415,17 +437,12 @@ def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], in
         # preserves dtype
         inputs_torch = torch.from_numpy(inputs)
         size, elem_bytes = list(inputs_torch.size()), inputs_torch.element_size()
-    elif not hasattr(inputs, "__getitem__") or not inputs:
-        size, elem_bytes = [], 0
     elif isinstance(inputs, Mapping):
         size, elem_bytes = nested_list_size(list(inputs.values()))
-    elif (
-        hasattr(inputs, "size")
-        and callable(inputs.size)
-        and hasattr(inputs, "element_size")
-        and callable(inputs.element_size)
-    ):
-        size, elem_bytes = list(inputs.size()), inputs.element_size()
+    elif _has_callable_size(inputs):
+        size, elem_bytes = _get_sized_object_size(inputs)
+    elif not hasattr(inputs, "__getitem__") or not inputs:
+        size, elem_bytes = [], 0
     elif isinstance(inputs, (list, tuple)):
         size, elem_bytes = nested_list_size(inputs[0])
     else:
