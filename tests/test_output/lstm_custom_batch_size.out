@@ -9,7 +9,7 @@ LSTMNet                                  [100, 1]                  --
 Total params: 3,784,580
 Trainable params: 3,784,580
 Non-trainable params: 0
-Total mult-adds (M): 378.46
+Total mult-adds (M): 377.86
 ==========================================================================================
 Input size: 856
 Forward/backward pass size (kB): 665.60

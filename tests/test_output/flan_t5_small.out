@@ -35,7 +35,7 @@ T5ForConditionalGeneration                                   [3, 100, 512]      
 Total params: 76,961,152
 Trainable params: 76,961,152
 Non-trainable params: 0
-Total mult-adds (G): 18.25
+Total mult-adds (G): 18.15
 ==============================================================================================================
 Input size (kB): 7.37
 Forward/backward pass size (MB): 326.28
