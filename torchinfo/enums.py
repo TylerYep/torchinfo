@@ -39,6 +39,7 @@ class ColumnSettings(StrEnum):
     NUM_PARAMS = "num_params"
     PARAMS_PERCENT = "params_percent"
     MULT_ADDS = "mult_adds"
+    MULT_ADDS_PERCENT = "mult_adds_percent"
     TRAINABLE = "trainable"
 
 

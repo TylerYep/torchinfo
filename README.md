@@ -176,8 +176,11 @@ Args:
                 "kernel_size",
                 "groups",
                 "mult_adds",
+                "mult_adds_percent",
                 "trainable",
             )
+            "mult_adds_percent" shows each layer's share of total multiply-adds.
+            Repeated calls count separately. Requires input_data or input_size.
             Default: ("output_size", "num_params")
             If input_data / input_size are not provided, only "num_params" is used.
 

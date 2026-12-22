@@ -167,6 +167,55 @@ def test_multiple_input_types() -> None:
     assert results.trainable_params == 31120
 
 
+@pytest.mark.parametrize(
+    ("depth", "expected"),
+    [(0, ["100.00%"]), (1, ["50.00%", "50.00%"]), (2, ["25.00%", "25.00%", "50.00%"])],
+)
+def test_mult_adds_percent(depth: int, expected: list[str]) -> None:
+    shared = nn.Linear(2, 2, bias=False)
+    model = nn.Sequential(
+        nn.Sequential(shared, shared), nn.Linear(2, 4, bias=False), nn.ReLU()
+    )
+    stats = summary(
+        model, (1, 2), depth=depth, col_names=("mult_adds_percent",), verbose=0
+    )
+    assert stats.total_mult_adds == 16
+    assert [s for s in str(stats).split() if s.endswith("%") and s != "%"] == expected
+
+
+def test_mult_adds_percent_collapsed_container() -> None:
+    class SplitLayers(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.layers = nn.ModuleList(
+                [nn.Linear(2, 4, bias=False), nn.Linear(4, 3, bias=False)]
+            )
+            self.act = nn.ReLU()
+
+        def forward(self, x: torch.Tensor) -> Any:
+            return self.layers[1](self.act(self.layers[0](x)))
+
+    stats = summary(
+        SplitLayers(),
+        (1, 2),
+        depth=1,
+        col_names=("mult_adds_percent", "mult_adds"),
+        verbose=0,
+    )
+    rows = [row.split()[-2:] for row in str(stats).splitlines() if "ModuleList:" in row]
+    assert stats.total_params == stats.total_mult_adds == 20
+    assert rows == [["40.00%", "8"], ["60.00%", "12"]]
+
+
+def test_mult_adds_percent_without_operations() -> None:
+    model = nn.ReLU()
+    with pytest.raises(ValueError, match="input_data or input_size"):
+        summary(model, col_names=("mult_adds_percent",))
+    stats = summary(model, (1, 2), col_names=("mult_adds_percent",), verbose=0)
+    assert stats.total_mult_adds == 0
+    assert next(row for row in str(stats).splitlines() if "ReLU" in row).endswith("--")
+
+
 def test_single_input_all_cols() -> None:
     model = SingleInputNet()
     input_shape = (7, 1, 28, 28)
