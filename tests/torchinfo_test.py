@@ -819,7 +819,35 @@ def test_conv_transpose_mult_adds() -> None:
     weight_macs = 108 * 2 * 9 * 9
     bias_macs = 6 * 2 * 19 * 19
     assert metrics.total_mult_adds == weight_macs + bias_macs
-    
+
+
+def test_embedding_mult_adds() -> None:
+    # An embedding lookup gathers rows of the weight table, so it performs no
+    # multiply-adds however large the vocabulary is. Only the Linear counts:
+    # weight (4096 * 10) and bias (10) for each of the 2 batch elements.
+    class EmbeddingModel(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.embedding = nn.Embedding(128000, 4096)
+            self.linear = nn.Linear(4096, 10)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            return self.linear(self.embedding(x).mean(dim=1))
+
+    metrics = summary(
+        EmbeddingModel(),
+        input_data=torch.zeros(2, 5, dtype=torch.long),
+        verbose=0,
+    )
+    assert metrics.total_mult_adds == 2 * (4096 * 10 + 10)
+
+    bag_metrics = summary(
+        nn.EmbeddingBag(1000, 16),
+        input_data=torch.zeros(2, 5, dtype=torch.long),
+        verbose=0,
+    )
+    assert bag_metrics.total_mult_adds == 0
+
 
 class PackedGRU(nn.Module):
     def __init__(self) -> None:

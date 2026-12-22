@@ -269,6 +269,12 @@ class LayerInfo:
         Please note: Returned MACs is the number of MACs for the full tensor,
         i.e., taking the batch-dimension into account.
         """
+        # Embedding lookups gather rows of the weight table; they perform no
+        # multiply-adds, however large the vocabulary is.
+        if isinstance(self.module, (nn.Embedding, nn.EmbeddingBag)) or (
+            self.class_name in ("Embedding", "EmbeddingBag")
+        ):
+            return
         for name, param in self.module.named_parameters():
             cur_params, name = self.get_param_count(self.module, name, param)
             if name in ("weight", "bias"):
