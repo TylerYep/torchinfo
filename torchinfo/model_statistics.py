@@ -75,7 +75,9 @@ class ModelStatistics:
             self.formatting.params_count_units,
             False,
         )
-        all_layers = self.formatting.layers_to_str(self.summary_list, self.total_params)
+        all_layers = self.formatting.layers_to_str(
+            self.summary_list, self.total_params, self.total_mult_adds
+        )
         summary_str = (
             f"{divider}\n"
             f"{self.formatting.header_row()}{divider}\n"

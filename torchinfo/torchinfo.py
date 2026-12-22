@@ -3,6 +3,7 @@ from __future__ import annotations
 import sys
 import warnings
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from copy import copy
 from typing import Any, cast
 
 import numpy as np
@@ -40,6 +41,7 @@ REQUIRES_INPUT = {
     ColumnSettings.INPUT_SIZE,
     ColumnSettings.OUTPUT_SIZE,
     ColumnSettings.MULT_ADDS,
+    ColumnSettings.MULT_ADDS_PERCENT,
 }
 
 _cached_forward_pass: dict[str, list[LayerInfo]] = {}
@@ -121,8 +123,11 @@ def summary(
                     "kernel_size",
                     "groups",
                     "mult_adds",
+                    "mult_adds_percent",
                     "trainable",
                 )
+                "mult_adds_percent" shows each layer's share of total multiply-adds.
+                Repeated calls count separately. Requires input_data or input_size.
                 Default: ("output_size", "num_params")
                 If input_data / input_size are not provided, only "num_params" is used.
 
@@ -357,12 +362,17 @@ def add_missing_container_layers(summary_list: list[LayerInfo]) -> None:
                 d not in current_hierarchy
                 or current_hierarchy[d].module is not hierarchy[d].module
             ) and hierarchy[d] is not summary_list[idx + rel_idx - 1]:
-                hierarchy[d].calculate_num_params()
-                hierarchy[d].check_recursive(layer_ids)
-                summary_list.insert(idx + rel_idx, hierarchy[d])
-                layer_ids.add(hierarchy[d].layer_id)
+                container = hierarchy[d]
+                container.calculate_num_params()
+                container.check_recursive(layer_ids)
+                # Re-entering a container needs its own row. Otherwise setting
+                # its children later overwrites earlier calls' MAC counts.
+                if container.is_recursive:
+                    container = copy(container)
+                summary_list.insert(idx + rel_idx, container)
+                layer_ids.add(container.layer_id)
 
-                current_hierarchy[d] = hierarchy[d]
+                current_hierarchy[d] = container
                 rel_idx += 1
 
         current_hierarchy[layer_info.depth] = layer_info

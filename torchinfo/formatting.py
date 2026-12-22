@@ -16,6 +16,7 @@ HEADER_TITLES = {
     ColumnSettings.NUM_PARAMS: "Param #",
     ColumnSettings.PARAMS_PERCENT: "Param %",
     ColumnSettings.MULT_ADDS: "Mult-Adds",
+    ColumnSettings.MULT_ADDS_PERCENT: "Mult-Add %",
     ColumnSettings.TRAINABLE: "Trainable",
 }
 CONVERSION_FACTORS = {
@@ -105,7 +106,11 @@ class FormattingOptions:
         return self.format_row(f"Layer (type{layer_header})", HEADER_TITLES)
 
     def layer_info_to_row(
-        self, layer_info: LayerInfo, reached_max_depth: bool, total_params: int
+        self,
+        layer_info: LayerInfo,
+        reached_max_depth: bool,
+        total_params: int,
+        total_mult_adds: int = 0,
     ) -> str:
         """Convert layer_info to string representation of a row."""
         values_for_row = {
@@ -120,6 +125,10 @@ class FormattingOptions:
             ColumnSettings.MULT_ADDS: layer_info.macs_to_str(reached_max_depth),
             ColumnSettings.TRAINABLE: self.str_(layer_info.trainable),
         }
+        if ColumnSettings.MULT_ADDS_PERCENT in self.col_names:
+            values_for_row[ColumnSettings.MULT_ADDS_PERCENT] = layer_info.macs_to_str(
+                reached_max_depth, total_mult_adds
+            )
         start_str = self.get_start_str(layer_info.depth)
         layer_name = layer_info.get_layer_name(self.show_var_name, self.show_depth)
         new_line = self.format_row(f"{start_str}{layer_name}", values_for_row)
@@ -130,7 +139,9 @@ class FormattingOptions:
                 new_line += self.format_row(f"{prefix}{inner_name}", inner_layer_info)
         return new_line
 
-    def layers_to_str(self, summary_list: list[LayerInfo], total_params: int) -> str:
+    def layers_to_str(
+        self, summary_list: list[LayerInfo], total_params: int, total_mult_adds: int = 0
+    ) -> str:
         """
         Print each layer of the model using only current layer info.
         Container modules are already dealt with in add_missing_container_layers.
@@ -144,6 +155,6 @@ class FormattingOptions:
 
             reached_max_depth = layer_info.depth == self.max_depth
             new_str += self.layer_info_to_row(
-                layer_info, reached_max_depth, total_params
+                layer_info, reached_max_depth, total_params, total_mult_adds
             )
         return new_str
