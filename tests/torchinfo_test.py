@@ -832,7 +832,8 @@ def test_embedding_mult_adds() -> None:
             self.linear = nn.Linear(4096, 10)
 
         def forward(self, x: torch.Tensor) -> torch.Tensor:
-            return self.linear(self.embedding(x).mean(dim=1))
+            output: torch.Tensor = self.linear(self.embedding(x).mean(dim=1))
+            return output
 
     metrics = summary(
         EmbeddingModel(),
