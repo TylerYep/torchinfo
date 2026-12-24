@@ -608,7 +608,7 @@ def get_correct_input_sizes(input_size: INPUT_SIZE_TYPE) -> CORRECTED_INPUT_SIZE
         return [tuple(input_size)]
     if isinstance(input_size, list):
         return input_size
-    if isinstance(input_size, tuple) and isinstance(input_size[0], tuple):
+    if isinstance(input_size, tuple) and isinstance(input_size[0], (list, tuple)):
         return list(input_size)
     return [input_size]
 
