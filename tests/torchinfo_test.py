@@ -849,3 +849,12 @@ def test_rnn_mult_adds_count_each_step(
 
     num_params = sum(param.numel() for param in model.parameters())
     assert results.total_mult_adds == steps * num_params
+
+
+def test_input_size_of_view_ignores_base_storage() -> None:
+    dataset = torch.randn(1000, 10)
+
+    owned = summary(nn.Linear(10, 1), input_data=dataset[:2].clone(), verbose=0)
+    view = summary(nn.Linear(10, 1), input_data=dataset[:2], verbose=0)
+
+    assert view.total_input == owned.total_input
