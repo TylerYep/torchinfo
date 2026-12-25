@@ -549,7 +549,11 @@ def get_tensor_memory(data: torch.Tensor, whole_storage: bool = False) -> int:
         return sum(get_tensor_memory(member) for member in members)
     else:
         size = sys.getsizeof(storage)
-        if not whole_storage and data.layout == torch.strided and not getattr(data, "is_nested", False):
+        if (
+            not whole_storage
+            and data.layout == torch.strided
+            and not getattr(data, "is_nested", False)
+        ):
             # A view shares the storage of its base tensor, so only count the
             # bytes of the elements it exposes.
             viewed_bytes = data.element_size() * data.numel()
