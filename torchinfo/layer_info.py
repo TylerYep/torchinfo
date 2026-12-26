@@ -7,6 +7,7 @@ import numpy as np
 import torch
 from torch import nn
 from torch.jit import ScriptModule
+from torch.nn.utils.parametrize import is_parametrized
 
 from .enums import ColumnSettings
 
@@ -50,6 +51,12 @@ class LayerInfo:
         self.parent_info = parent_info
         self.var_name = var_name
         self.is_leaf_layer = not any(self.module.children())
+        # Parametrizing a layer (weight norm, spectral norm, ...) adds a child module
+        # that computes its weights. The layer itself still does the work of a leaf.
+        self.is_compute_layer = self.is_leaf_layer or (
+            is_parametrized(module)
+            and all(name == "parametrizations" for name, _ in module.named_children())
+        )
         self.contains_lazy_param = False
 
         # Statistics
@@ -265,7 +272,37 @@ class LayerInfo:
             )
         return contributions
 
-    def calculate_macs(self) -> None:
+    def get_weight_sizes(self, layers: Mapping[int, LayerInfo]) -> dict[str, int]:
+        """
+        Return the number of elements in each tensor that the forward pass uses.
+
+        Weight norm, spectral norm and other parametrizations train tensors such as
+        weight_g and weight_v, weight_orig or parametrizations.weight.original, and
+        compute the weight from them. Those are replaced by the computed weight.
+
+        layers maps module ids to the LayerInfo of every module executed so far.
+        """
+        sizes = {}
+        for name, param in self.module.named_parameters():
+            cur_params, name = self.get_param_count(self.module, name, param)
+            if name.startswith("parametrizations.") and is_parametrized(self.module):
+                name = name.split(".")[1]
+                # Reading the attribute would run the parametrization again.
+                parametrization = layers[id(self.module.parametrizations[name])]  # type: ignore[index]
+                cur_params = (
+                    prod(parametrization.output_size) if parametrization.executed else 0
+                )
+            elif name.endswith(("_g", "_v", "_orig")):
+                computed_name = name.rpartition("_")[0]
+                computed = getattr(self.module, computed_name, None)
+                if isinstance(computed, torch.Tensor) and not isinstance(
+                    computed, nn.Parameter
+                ):
+                    name, cur_params = computed_name, computed.nelement()
+            sizes[name] = cur_params
+        return sizes
+
+    def calculate_macs(self, layers: Mapping[int, LayerInfo]) -> None:
         """
         Set MACs using the module's parameters and layer's output size, which is
         used for computing number of operations for Conv layers.
@@ -273,8 +310,7 @@ class LayerInfo:
         Please note: Returned MACs is the number of MACs for the full tensor,
         i.e., taking the batch-dimension into account.
         """
-        for name, param in self.module.named_parameters():
-            cur_params, name = self.get_param_count(self.module, name, param)
+        for name, cur_params in self.get_weight_sizes(layers).items():
             if name in ("weight", "bias"):
                 # ignore C when calculating Mult-Adds in ConvNd
                 if "ConvTranspose" in self.class_name and name == "weight":
@@ -314,11 +350,11 @@ class LayerInfo:
         """Convert MACs to string."""
         if self.macs <= 0:
             return "--"
-        if self.is_leaf_layer:
+        if self.is_compute_layer:
             return f"{self.macs:,}"
         if reached_max_depth:
             sum_child_macs = sum(
-                child.macs for child in self.children if child.is_leaf_layer
+                child.macs for child in self.children if child.is_compute_layer
             )
             return f"{sum_child_macs:,}"
         return "--"

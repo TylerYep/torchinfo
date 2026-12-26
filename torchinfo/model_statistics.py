@@ -28,7 +28,7 @@ class ModelStatistics:
         self.total_param_bytes, self.total_output_bytes = 0, 0
 
         for layer_info in summary_list:
-            if layer_info.is_leaf_layer:
+            if layer_info.is_compute_layer:
                 self.total_mult_adds += layer_info.macs
                 if layer_info.num_params > 0:
                     # x2 for gradients

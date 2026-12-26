@@ -680,7 +680,7 @@ def construct_hook(
         info.output_size, elem_bytes = info.calculate_size(outputs, batch_dim)
         info.output_bytes = elem_bytes * prod(info.output_size)
         info.executed = True
-        info.calculate_macs()
+        info.calculate_macs(global_layer_info)
         # Pop the frame pushed by this module's pre_hook.
         #
         # LIFO assumption: a module's forward calls its children's forwards, so by
