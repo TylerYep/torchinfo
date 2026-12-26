@@ -276,12 +276,16 @@ def forward_pass(
     if cache_forward_pass and model_name in _cached_forward_pass:
         return _cached_forward_pass[model_name]
 
+    # Device transfers can raise. Complete them before registering forward hooks
+    # so a failed transfer cannot leave torchinfo hooks attached to the model.
+    if x is not None:
+        kwargs = set_device(kwargs, device)
+
     summary_list, _, hooks = apply_hooks(model_name, model, x, batch_dim)
     if x is None:
         set_children_layers(summary_list)
         return summary_list
 
-    kwargs = set_device(kwargs, device)
     saved_model_modes = {module: module.training for module in model.modules()}
     try:
         if mode == Mode.TRAIN:
