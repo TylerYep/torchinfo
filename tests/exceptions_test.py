@@ -65,7 +65,8 @@ def test_failed_keyword_device_transfer_does_not_leave_hooks() -> None:
             self.linear = torch.nn.Linear(2, 2)
 
         def forward(self, x: torch.Tensor, *, bias: torch.Tensor) -> torch.Tensor:
-            return self.linear(x) + bias
+            result: torch.Tensor = self.linear(x)
+            return result + bias
 
     model = KeywordModel()
     handle = model.linear.register_forward_hook(lambda _module, _inputs, _output: None)
