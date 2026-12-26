@@ -466,6 +466,15 @@ def test_input_size_possibilities() -> None:
     summary(test, input_size=[2])
 
 
+def test_multiple_input_sizes_tuple_of_lists() -> None:
+    model = MultipleInputNetDifferentDtypes()
+
+    results = summary(model, input_size=([1, 300], [1, 300]), verbose=0)
+
+    assert results.input_size == [[1, 300], [1, 300]]
+    assert results.total_params == 31120
+
+
 def test_multiple_input_tensor_args() -> None:
     input_data = torch.randn(1, 300)
     other_input_data = torch.randn(1, 300).long()
