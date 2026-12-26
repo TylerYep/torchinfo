@@ -56,3 +56,49 @@ def test_forward_pass_exception() -> None:
     summary(EdgeCaseModel(throw_error=False), input_size=input_size)
     with pytest.raises(RuntimeError):
         summary(EdgeCaseModel(throw_error=True), input_size=input_size)
+
+
+def test_failed_keyword_device_transfer_does_not_leave_hooks() -> None:
+    class KeywordModel(torch.nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.linear = torch.nn.Linear(2, 2)
+
+        def forward(self, x: torch.Tensor, *, bias: torch.Tensor) -> torch.Tensor:
+            return self.linear(x) + bias
+
+    model = KeywordModel()
+    handle = model.linear.register_forward_hook(lambda _module, _inputs, _output: None)
+    before = [
+        (set(module._forward_pre_hooks), set(module._forward_hooks))
+        for module in model.modules()
+    ]
+
+    try:
+        with pytest.raises(NotImplementedError, match="meta tensor"):
+            summary(
+                model,
+                input_size=(1, 2),
+                device=torch.device("cpu"),
+                bias=torch.empty(1, 2, device="meta"),
+                verbose=0,
+            )
+        assert [
+            (set(module._forward_pre_hooks), set(module._forward_hooks))
+            for module in model.modules()
+        ] == before
+
+        result = summary(
+            model,
+            input_size=(1, 2),
+            device=torch.device("cpu"),
+            bias=torch.zeros(1, 2),
+            verbose=0,
+        )
+        assert result.total_params == 6
+        assert [
+            (set(module._forward_pre_hooks), set(module._forward_hooks))
+            for module in model.modules()
+        ] == before
+    finally:
+        handle.remove()
