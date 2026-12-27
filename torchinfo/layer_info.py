@@ -23,7 +23,7 @@ DETECTED_INPUT_OUTPUT_TYPES = Sequence[Any] | Mapping[Any, torch.Tensor] | torch
 
 
 class _ParamSize(NamedTuple):
-    count: int
+    numel: int
     trainable: int
     nbytes: int
 
@@ -228,7 +228,7 @@ class LayerInfo:
             )
             self._param_sizes[id(param)] = size
             self.param_bytes += size.nbytes
-            self.num_params += size.count
+            self.num_params += size.numel
             self.trainable_params += size.trainable
 
             # kernel_size for inner layer parameters
@@ -338,7 +338,7 @@ class LayerInfo:
             return "(recursive)"
         if reached_max_depth or self.is_leaf_layer:
             params = self._row_size(reached_max_depth)
-            count = f"{params.count:,}"
+            count = f"{params.numel:,}"
             return count if params.trainable else f"({count})"
         leftover_params = self.leftover_params()
         return f"{leftover_params:,}" if leftover_params > 0 else "--"
@@ -353,7 +353,7 @@ class LayerInfo:
             return zero
         if self.is_recursive:
             return "(recursive)"
-        params = self._row_size(reached_max_depth).count
+        params = self._row_size(reached_max_depth).numel
         if params == 0:
             return zero
         return f"{params / total_params:>{precision + spacing}.{precision}%}"
@@ -387,13 +387,13 @@ class LayerInfo:
         if not reached_max_depth:
             ids.difference_update(self._child_param_ids())
         return _ParamSize(
-            sum(self._param_sizes[i].count for i in ids),
+            sum(self._param_sizes[i].numel for i in ids),
             sum(self._param_sizes[i].trainable for i in ids),
             sum(self._param_sizes[i].nbytes for i in ids),
         )
 
     def leftover_params(self) -> int:
-        return self._row_size(reached_max_depth=False).count
+        return self._row_size(reached_max_depth=False).numel
 
     def leftover_trainable_params(self) -> int:
         return self._row_size(reached_max_depth=False).trainable
