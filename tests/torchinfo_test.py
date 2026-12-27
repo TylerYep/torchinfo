@@ -749,6 +749,53 @@ def test_tied_weights() -> None:
     assert expected == 64_000  # tied weight counted once, not 128_000
     assert result.total_params == expected
     assert result.trainable_params == expected
+    root, embedding, head = result.summary_list
+    assert root.leftover_params() == 0
+    assert embedding.num_params_to_str(False) == "64,000"
+    assert head.num_params_to_str(False) == "(recursive)"
+
+
+def test_partially_tied_weights() -> None:
+    first, second = nn.Linear(3, 3), nn.Linear(3, 3)
+    second.weight = first.weight
+    model = nn.Sequential(first, second)
+    result = summary(
+        model,
+        input_data=torch.ones(2, 3),
+        col_names=("num_params", "params_percent"),
+        verbose=0,
+    )
+    root, left, right = result.summary_list
+
+    # Both layers use the weight, but only the second bias adds new parameters.
+    assert result.total_params == 15
+    assert result.total_mult_adds == 48
+    assert left.num_params == right.num_params == 12
+    assert root.leftover_params() == 0
+    assert root.leftover_trainable_params() == 0
+    assert root.leftover_param_bytes() == 0
+    assert left.num_params_to_str(False) == "12"
+    assert right.num_params_to_str(False) == "3"
+    assert left.params_percent(result.total_params, False).strip() == "80.00%"
+    assert right.params_percent(result.total_params, False).strip() == "20.00%"
+    assert root.params_percent(result.total_params, False).strip() == "--"
+
+
+def test_partially_tied_weights_at_depth_limit() -> None:
+    first, second = nn.Linear(3, 3), nn.Linear(3, 3)
+    second.weight = first.weight
+    assert second.bias is not None
+    second.bias.requires_grad_(False)
+    model = nn.Sequential(nn.Sequential(first), nn.Sequential(second))
+    result = summary(model, depth=1, verbose=0)
+    root, left, _, right, _ = result.summary_list
+
+    assert result.total_params == 15
+    assert result.trainable_params == 12
+    assert root.num_params_to_str(True) == "15"
+    assert left.num_params_to_str(True) == "12"
+    assert right.num_params_to_str(True) == "(3)"
+    assert right.params_percent(result.total_params, True).strip() == "20.00%"
 
 
 def test_verbose_nested_parameter_rows() -> None:
