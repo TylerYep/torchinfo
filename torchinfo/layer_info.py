@@ -276,8 +276,11 @@ class LayerInfo:
         for name, param in self.module.named_parameters():
             cur_params, name = self.get_param_count(self.module, name, param)
             if name in ("weight", "bias"):
+                # Prefer the actual Linear type before the name-based fallbacks.
+                if isinstance(self.module, nn.Linear):
+                    self.macs += int(cur_params * prod(self.output_size[:-1]))
                 # ignore C when calculating Mult-Adds in ConvNd
-                if "ConvTranspose" in self.class_name and name == "weight":
+                elif "ConvTranspose" in self.class_name and name == "weight":
                     # Each input element is multiplied with every kernel weight
                     # of its (in_channels, out_channels / groups) slice.
                     self.macs += int(
