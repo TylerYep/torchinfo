@@ -46,19 +46,9 @@ class ModelStatistics:
                 self.trainable_params += layer_info.trainable_params
                 self.total_param_bytes += layer_info.param_bytes
 
-        # Mark a module as "(recursive)" when every parameter it owns directly was
-        # already counted by an earlier row (a fully shared/tied module), so the
-        # displayed per-row counts still sum to the deduplicated total.
         seen_param_ids: set[int] = set()
         for layer_info in summary_list:
-            direct_params = layer_info.get_direct_param_ids()
-            contributed_new = False
-            for param_id, _, _, _ in direct_params:
-                if param_id not in seen_param_ids:
-                    seen_param_ids.add(param_id)
-                    contributed_new = True
-            if not contributed_new and any(count for _, count, _, _ in direct_params):
-                layer_info.is_recursive = True
+            layer_info.account_for_shared_params(seen_param_ids)
         self.formatting.set_layer_name_width(summary_list)
 
     def __repr__(self) -> str:
