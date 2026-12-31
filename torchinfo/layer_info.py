@@ -317,6 +317,12 @@ class LayerInfo:
         Please note: Returned MACs is the number of MACs for the full tensor,
         i.e., taking the batch-dimension into account.
         """
+        # Embedding lookups gather rows of the weight table; they perform no
+        # multiply-adds, however large the vocabulary is.
+        if isinstance(self.module, (nn.Embedding, nn.EmbeddingBag)) or (
+            self.class_name in ("Embedding", "EmbeddingBag")
+        ):
+            return
         for name, cur_params in self.get_weight_sizes(layers).items():
             if name in ("weight", "bias"):
                 # ignore C when calculating Mult-Adds in ConvNd
