@@ -1,10 +1,13 @@
+import copy
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 import torch
 from torch import nn
-from torch.nn.utils import prune
+from torch.nn.utils import parametrizations, prune, spectral_norm, weight_norm
+from torch.nn.utils.parametrize import register_parametrization
 from torch.nn.utils.rnn import pack_padded_sequence
 
 from tests.conftest import verify_output_str
@@ -867,3 +870,60 @@ def test_rnn_mult_adds_count_each_step(
 
     num_params = sum(param.numel() for param in model.parameters())
     assert results.total_mult_adds == steps * num_params
+
+
+@pytest.mark.parametrize(
+    "reparametrize",
+    [
+        weight_norm,
+        spectral_norm,
+        parametrizations.weight_norm,
+        parametrizations.spectral_norm,
+    ],
+)
+@pytest.mark.parametrize(
+    ("layer", "input_size", "weight_name"),
+    [
+        (nn.Conv1d(8, 16, 3), (2, 8, 100), "weight"),
+        (nn.ConvTranspose1d(8, 4, 4, stride=2), (2, 8, 50), "weight"),
+        (nn.Linear(10, 20), (2, 7, 10), "weight"),
+        (nn.LSTMCell(10, 20), (3, 10), "weight_hh"),
+    ],
+)
+def test_reparametrized_layer_mult_adds_match_plain_layer(
+    reparametrize: Callable[..., nn.Module],
+    layer: nn.Module,
+    input_size: tuple[int, ...],
+    weight_name: str,
+) -> None:
+    expected = summary(layer, input_size=input_size, verbose=0)
+    reparametrized = reparametrize(copy.deepcopy(layer), weight_name)
+
+    results = summary(reparametrized, input_size=input_size, verbose=0)
+
+    assert results.total_mult_adds == expected.total_mult_adds > 0
+    assert results.total_output_bytes == expected.total_output_bytes > 0
+    assert results.total_params == sum(p.numel() for p in reparametrized.parameters())
+
+
+def test_parametrized_weight_mult_adds() -> None:
+    class LowRank(nn.Module):
+        def forward(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+            return left @ right
+
+        def right_inverse(self, weight: torch.Tensor) -> tuple[torch.Tensor, ...]:
+            return weight[:, :2], weight[:2]
+
+    linear = nn.Linear(30, 20, bias=False)
+    register_parametrization(linear, "weight", LowRank())
+    model = nn.Sequential(
+        nn.Sequential(parametrizations.weight_norm(nn.Conv1d(8, 16, 3)), nn.ReLU()),
+        linear,
+    )
+    col_names = ("output_size", "num_params", "mult_adds")
+
+    results = summary(model, input_size=(2, 8, 32), col_names=col_names)
+    summary(model, input_size=(2, 8, 32), col_names=col_names, depth=1)
+
+    conv_mult_adds = (16 * 8 * 3 + 16) * 2 * 30
+    assert results.total_mult_adds == conv_mult_adds + 20 * 30 * 2 * 16
