@@ -509,20 +509,21 @@ def get_input_data_sizes(data: Any) -> Any:
     )
 
 
-def get_tensor_memory(data: torch.Tensor) -> int:
+def get_tensor_memory(data: torch.Tensor, whole_storage: bool = False) -> int:
     """
     Calculates the memory of a single tensor, including sparse layouts.
     COO storage is measured without coalescing, including duplicate entries.
     """
     if data.layout == torch.sparse_coo:
-        return get_tensor_memory(data._indices()) + get_tensor_memory(data._values())
+        return get_tensor_memory(
+            data._indices(), whole_storage=True
+        ) + get_tensor_memory(data._values(), whole_storage=True)
     try:
         storage = (
             data.untyped_storage()
             if hasattr(data, "untyped_storage")
             else data.storage()  # type: ignore[no-untyped-call]
         )
-        return sys.getsizeof(storage)
     except NotImplementedError:
         # Sparse tensors (COO, CSR, ...) expose no single storage,
         # so sum the member tensors instead. Accessors differ per
@@ -546,6 +547,14 @@ def get_tensor_memory(data: torch.Tensor) -> int:
                 continue
             members.append(member)
         return sum(get_tensor_memory(member) for member in members)
+    else:
+        size = sys.getsizeof(storage)
+        if not whole_storage and data.layout == torch.strided and not getattr(data, "is_nested", False):
+            # A view shares the storage of its base tensor, so only count the
+            # bytes of the elements it exposes.
+            viewed_bytes = data.element_size() * data.numel()
+            size -= max(storage.nbytes() - viewed_bytes, 0)
+        return size
 
 
 def get_total_memory_used(data: CORRECTED_INPUT_DATA_TYPE) -> int:

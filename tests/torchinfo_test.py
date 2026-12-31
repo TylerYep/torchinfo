@@ -983,3 +983,12 @@ def test_parametrized_weight_mult_adds() -> None:
 
     conv_mult_adds = (16 * 8 * 3 + 16) * 2 * 30
     assert results.total_mult_adds == conv_mult_adds + 20 * 30 * 2 * 16
+
+
+def test_input_size_of_view_ignores_base_storage() -> None:
+    dataset = torch.randn(1000, 10)
+
+    owned = summary(nn.Linear(10, 1), input_data=dataset[:2].clone(), verbose=0)
+    view = summary(nn.Linear(10, 1), input_data=dataset[:2], verbose=0)
+
+    assert view.total_input == owned.total_input
