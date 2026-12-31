@@ -608,7 +608,7 @@ def get_correct_input_sizes(input_size: INPUT_SIZE_TYPE) -> CORRECTED_INPUT_SIZE
         return [tuple(input_size)]
     if isinstance(input_size, list):
         return input_size
-    if isinstance(input_size, tuple) and isinstance(input_size[0], tuple):
+    if isinstance(input_size, tuple) and isinstance(input_size[0], (list, tuple)):
         return list(input_size)
     return [input_size]
 
@@ -680,7 +680,7 @@ def construct_hook(
         info.output_size, elem_bytes = info.calculate_size(outputs, batch_dim)
         info.output_bytes = elem_bytes * prod(info.output_size)
         info.executed = True
-        info.calculate_macs()
+        info.calculate_macs(global_layer_info)
         # Pop the frame pushed by this module's pre_hook.
         #
         # LIFO assumption: a module's forward calls its children's forwards, so by
