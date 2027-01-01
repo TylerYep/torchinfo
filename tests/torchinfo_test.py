@@ -1,10 +1,13 @@
+import copy
 import sys
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 import torch
 from torch import nn
-from torch.nn.utils import prune
+from torch.nn.utils import parametrizations, prune, spectral_norm, weight_norm
+from torch.nn.utils.parametrize import register_parametrization
 from torch.nn.utils.rnn import pack_padded_sequence
 
 from tests.conftest import verify_output_str
@@ -466,6 +469,15 @@ def test_input_size_possibilities() -> None:
     summary(test, input_size=[2])
 
 
+def test_multiple_input_sizes_tuple_of_lists() -> None:
+    model = MultipleInputNetDifferentDtypes()
+
+    results = summary(model, input_size=([1, 300], [1, 300]), verbose=0)
+
+    assert results.input_size == [[1, 300], [1, 300]]
+    assert results.total_params == 31120
+
+
 def test_multiple_input_tensor_args() -> None:
     input_data = torch.randn(1, 300)
     other_input_data = torch.randn(1, 300).long()
@@ -749,6 +761,53 @@ def test_tied_weights() -> None:
     assert expected == 64_000  # tied weight counted once, not 128_000
     assert result.total_params == expected
     assert result.trainable_params == expected
+    root, embedding, head = result.summary_list
+    assert root.leftover_params() == 0
+    assert embedding.num_params_to_str(False) == "64,000"
+    assert head.num_params_to_str(False) == "(recursive)"
+
+
+def test_partially_tied_weights() -> None:
+    first, second = nn.Linear(3, 3), nn.Linear(3, 3)
+    second.weight = first.weight
+    model = nn.Sequential(first, second)
+    result = summary(
+        model,
+        input_data=torch.ones(2, 3),
+        col_names=("num_params", "params_percent"),
+        verbose=0,
+    )
+    root, left, right = result.summary_list
+
+    # Both layers use the weight, but only the second bias adds new parameters.
+    assert result.total_params == 15
+    assert result.total_mult_adds == 48
+    assert left.num_params == right.num_params == 12
+    assert root.leftover_params() == 0
+    assert root.leftover_trainable_params() == 0
+    assert root.leftover_param_bytes() == 0
+    assert left.num_params_to_str(False) == "12"
+    assert right.num_params_to_str(False) == "3"
+    assert left.params_percent(result.total_params, False).strip() == "80.00%"
+    assert right.params_percent(result.total_params, False).strip() == "20.00%"
+    assert root.params_percent(result.total_params, False).strip() == "--"
+
+
+def test_partially_tied_weights_at_depth_limit() -> None:
+    first, second = nn.Linear(3, 3), nn.Linear(3, 3)
+    second.weight = first.weight
+    assert second.bias is not None
+    second.bias.requires_grad_(False)
+    model = nn.Sequential(nn.Sequential(first), nn.Sequential(second))
+    result = summary(model, depth=1, verbose=0)
+    root, left, _, right, _ = result.summary_list
+
+    assert result.total_params == 15
+    assert result.trainable_params == 12
+    assert root.num_params_to_str(True) == "15"
+    assert left.num_params_to_str(True) == "12"
+    assert right.num_params_to_str(True) == "(3)"
+    assert right.params_percent(result.total_params, True).strip() == "20.00%"
 
 
 def test_verbose_nested_parameter_rows() -> None:
@@ -837,7 +896,36 @@ def test_conv_transpose_mult_adds() -> None:
     weight_macs = 108 * 2 * 9 * 9
     bias_macs = 6 * 2 * 19 * 19
     assert metrics.total_mult_adds == weight_macs + bias_macs
-    
+
+
+def test_embedding_mult_adds() -> None:
+    # An embedding lookup gathers rows of the weight table, so it performs no
+    # multiply-adds however large the vocabulary is. Only the Linear counts:
+    # weight (4096 * 10) and bias (10) for each of the 2 batch elements.
+    class EmbeddingModel(nn.Module):
+        def __init__(self) -> None:
+            super().__init__()
+            self.embedding = nn.Embedding(128000, 4096)
+            self.linear = nn.Linear(4096, 10)
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            output: torch.Tensor = self.linear(self.embedding(x).mean(dim=1))
+            return output
+
+    metrics = summary(
+        EmbeddingModel(),
+        input_data=torch.zeros(2, 5, dtype=torch.long),
+        verbose=0,
+    )
+    assert metrics.total_mult_adds == 2 * (4096 * 10 + 10)
+
+    bag_metrics = summary(
+        nn.EmbeddingBag(1000, 16),
+        input_data=torch.zeros(2, 5, dtype=torch.long),
+        verbose=0,
+    )
+    assert bag_metrics.total_mult_adds == 0
+
 
 class PackedGRU(nn.Module):
     def __init__(self) -> None:
@@ -867,6 +955,72 @@ def test_rnn_mult_adds_count_each_step(
 
     num_params = sum(param.numel() for param in model.parameters())
     assert results.total_mult_adds == steps * num_params
+
+
+@pytest.mark.parametrize(
+    "reparametrize",
+    [
+        weight_norm,
+        spectral_norm,
+        parametrizations.weight_norm,
+        parametrizations.spectral_norm,
+    ],
+)
+@pytest.mark.parametrize(
+    ("layer", "input_size", "weight_name"),
+    [
+        (nn.Conv1d(8, 16, 3), (2, 8, 100), "weight"),
+        (nn.ConvTranspose1d(8, 4, 4, stride=2), (2, 8, 50), "weight"),
+        (nn.Linear(10, 20), (2, 7, 10), "weight"),
+        (nn.LSTMCell(10, 20), (3, 10), "weight_hh"),
+    ],
+)
+def test_reparametrized_layer_mult_adds_match_plain_layer(
+    reparametrize: Callable[..., nn.Module],
+    layer: nn.Module,
+    input_size: tuple[int, ...],
+    weight_name: str,
+) -> None:
+    expected = summary(layer, input_size=input_size, verbose=0)
+    reparametrized = reparametrize(copy.deepcopy(layer), weight_name)
+
+    results = summary(reparametrized, input_size=input_size, verbose=0)
+
+    assert results.total_mult_adds == expected.total_mult_adds > 0
+    assert results.total_output_bytes == expected.total_output_bytes > 0
+    assert results.total_params == sum(p.numel() for p in reparametrized.parameters())
+
+
+def test_parametrized_weight_mult_adds() -> None:
+    class LowRank(nn.Module):
+        def forward(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
+            return left @ right
+
+        def right_inverse(self, weight: torch.Tensor) -> tuple[torch.Tensor, ...]:
+            return weight[:, :2], weight[:2]
+
+    linear = nn.Linear(30, 20, bias=False)
+    register_parametrization(linear, "weight", LowRank())
+    model = nn.Sequential(
+        nn.Sequential(parametrizations.weight_norm(nn.Conv1d(8, 16, 3)), nn.ReLU()),
+        linear,
+    )
+    col_names = ("output_size", "num_params", "mult_adds")
+
+    results = summary(model, input_size=(2, 8, 32), col_names=col_names)
+    summary(model, input_size=(2, 8, 32), col_names=col_names, depth=1)
+
+    conv_mult_adds = (16 * 8 * 3 + 16) * 2 * 30
+    assert results.total_mult_adds == conv_mult_adds + 20 * 30 * 2 * 16
+
+
+def test_input_size_of_view_ignores_base_storage() -> None:
+    dataset = torch.randn(1000, 10)
+
+    owned = summary(nn.Linear(10, 1), input_data=dataset[:2].clone(), verbose=0)
+    view = summary(nn.Linear(10, 1), input_data=dataset[:2], verbose=0)
+
+    assert view.total_input == owned.total_input
 
 
 @pytest.mark.parametrize(

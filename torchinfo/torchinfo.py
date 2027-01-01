@@ -276,12 +276,16 @@ def forward_pass(
     if cache_forward_pass and model_name in _cached_forward_pass:
         return _cached_forward_pass[model_name]
 
+    # Device transfers can raise. Complete them before registering forward hooks
+    # so a failed transfer cannot leave torchinfo hooks attached to the model.
+    if x is not None:
+        kwargs = set_device(kwargs, device)
+
     summary_list, _, hooks = apply_hooks(model_name, model, x, batch_dim)
     if x is None:
         set_children_layers(summary_list)
         return summary_list
 
-    kwargs = set_device(kwargs, device)
     saved_model_modes = {module: module.training for module in model.modules()}
     try:
         if mode == Mode.TRAIN:
@@ -509,20 +513,21 @@ def get_input_data_sizes(data: Any) -> Any:
     )
 
 
-def get_tensor_memory(data: torch.Tensor) -> int:
+def get_tensor_memory(data: torch.Tensor, whole_storage: bool = False) -> int:
     """
     Calculates the memory of a single tensor, including sparse layouts.
     COO storage is measured without coalescing, including duplicate entries.
     """
     if data.layout == torch.sparse_coo:
-        return get_tensor_memory(data._indices()) + get_tensor_memory(data._values())
+        return get_tensor_memory(
+            data._indices(), whole_storage=True
+        ) + get_tensor_memory(data._values(), whole_storage=True)
     try:
         storage = (
             data.untyped_storage()
             if hasattr(data, "untyped_storage")
             else data.storage()  # type: ignore[no-untyped-call]
         )
-        return sys.getsizeof(storage)
     except NotImplementedError:
         # Sparse tensors (COO, CSR, ...) expose no single storage,
         # so sum the member tensors instead. Accessors differ per
@@ -546,6 +551,18 @@ def get_tensor_memory(data: torch.Tensor) -> int:
                 continue
             members.append(member)
         return sum(get_tensor_memory(member) for member in members)
+    else:
+        size = sys.getsizeof(storage)
+        if (
+            not whole_storage
+            and data.layout == torch.strided
+            and not getattr(data, "is_nested", False)
+        ):
+            # A view shares the storage of its base tensor, so only count the
+            # bytes of the elements it exposes.
+            viewed_bytes = data.element_size() * data.numel()
+            size -= max(storage.nbytes() - viewed_bytes, 0)
+        return size
 
 
 def get_total_memory_used(data: CORRECTED_INPUT_DATA_TYPE) -> int:
@@ -608,7 +625,7 @@ def get_correct_input_sizes(input_size: INPUT_SIZE_TYPE) -> CORRECTED_INPUT_SIZE
         return [tuple(input_size)]
     if isinstance(input_size, list):
         return input_size
-    if isinstance(input_size, tuple) and isinstance(input_size[0], tuple):
+    if isinstance(input_size, tuple) and isinstance(input_size[0], (list, tuple)):
         return list(input_size)
     return [input_size]
 
@@ -680,7 +697,7 @@ def construct_hook(
         info.output_size, elem_bytes = info.calculate_size(outputs, batch_dim)
         info.output_bytes = elem_bytes * prod(info.output_size)
         info.executed = True
-        info.calculate_macs()
+        info.calculate_macs(global_layer_info)
         # Pop the frame pushed by this module's pre_hook.
         #
         # LIFO assumption: a module's forward calls its children's forwards, so by
