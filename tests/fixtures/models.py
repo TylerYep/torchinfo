@@ -485,12 +485,12 @@ class ContainerModule(nn.Module):
 
     def __init__(self) -> None:
         super().__init__()
-        self._layers = nn.ModuleList()
+        self._layers: Any = nn.ModuleList()
         self._layers.append(nn.Linear(5, 5))
         self._layers.append(ContainerChildModule())
         self._layers.append(nn.Linear(5, 5))
         # Add None, but filter out this value later.
-        self._layers.append(None)  # type: ignore[arg-type]
+        self._layers.append(None)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out = x
@@ -563,8 +563,13 @@ class PartialJITModel(nn.Module):
         self.conv1 = nn.Conv2d(1, 10, kernel_size=5)
         self.conv2 = nn.Conv2d(10, 20, kernel_size=5)
         self.conv2_drop = nn.Dropout2d(0.3)
-        self.fc1 = torch.jit.script(nn.Linear(320, 50))
-        self.fc2 = torch.jit.script(nn.Linear(50, 10))
+        jit_script = getattr(torch.jit, "script", None)
+        if jit_script is None:
+            self.fc1 = nn.Linear(320, 50)
+            self.fc2 = nn.Linear(50, 10)
+        else:
+            self.fc1 = jit_script(nn.Linear(320, 50))
+            self.fc2 = jit_script(nn.Linear(50, 10))
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = F.relu(F.max_pool2d(self.conv1(x), 2))
@@ -753,10 +758,10 @@ class RegisterParameter(nn.Sequential):
             "weights", nn.Parameter(torch.zeros(len(blocks)).to(torch.float))
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
         for k, block in enumerate(self):
-            x += self.weights[k] * block(x)
-        return x
+            input += self.weights[k] * block(input)
+        return input
 
 
 class ParameterFCNet(nn.Module):

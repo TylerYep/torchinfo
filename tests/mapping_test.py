@@ -103,7 +103,7 @@ def test_nested_mapping_statistics(
     assert_same_statistics(actual, expected)
 
 
-@pytest.mark.parametrize("sequence_type", [list, tuple])
+@pytest.mark.parametrize("sequence_type", [list, tuple])  # type: ignore[dynamic-function-decorator-return]
 def test_sequence_inputs_still_work(sequence_type: type[Any]) -> None:
     model = KeywordModel()
     data = [torch.ones(2, 3), torch.ones(2, 3)]

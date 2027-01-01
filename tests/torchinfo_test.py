@@ -158,11 +158,11 @@ def test_multiple_input_types() -> None:
     input_size = (1, 300)
     if torch.cuda.is_available():
         dtypes = [
-            torch.cuda.FloatTensor,  # type: ignore[attr-defined]
-            torch.cuda.LongTensor,  # type: ignore[attr-defined]
+            torch.float32,
+            torch.int64,
         ]
     else:
-        dtypes = [torch.FloatTensor, torch.LongTensor]
+        dtypes = [torch.float32, torch.int64]
 
     results = summary(model, input_size=[input_size, input_size], dtypes=dtypes)
 
@@ -268,8 +268,11 @@ def test_formatting_options() -> None:
 
 
 def test_jit() -> None:
+    jit_script = getattr(torch.jit, "script", None)
+    if jit_script is None:
+        pytest.skip("torch.jit.script is unavailable")
     model = LinearModel()
-    model_jit = torch.jit.script(model)
+    model_jit = jit_script(model)
     x = torch.randn(64, 128)
 
     regular_model = summary(model, input_data=x)
@@ -279,7 +282,10 @@ def test_jit() -> None:
 
 
 def test_partial_jit() -> None:
-    model_jit = torch.jit.script(PartialJITModel())
+    jit_script = getattr(torch.jit, "script", None)
+    if jit_script is None:
+        pytest.skip("torch.jit.script is unavailable")
+    model_jit = jit_script(PartialJITModel())
 
     summary(model_jit, input_data=torch.randn(2, 1, 28, 28))
 
@@ -388,12 +394,12 @@ def test_empty_module() -> None:
 def test_device() -> None:
     model = SingleInputNet()
     # input_size
-    summary(model, input_size=(5, 1, 28, 28), device="cpu")  # type: ignore[arg-type]
+    summary(model, input_size=(5, 1, 28, 28), device="cpu")  # type: ignore[invalid-argument-type]
 
     # input_data
     input_data = torch.randn(5, 1, 28, 28)
     summary(model, input_data=input_data)
-    summary(model, input_data=input_data, device="cpu")  # type: ignore[arg-type]
+    summary(model, input_data=input_data, device="cpu")  # type: ignore[invalid-argument-type]
     summary(model, input_data=input_data.to("cpu"))
     summary(model, input_data=input_data.to("cpu"), device=torch.device("cpu"))
 
