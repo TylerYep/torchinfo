@@ -117,3 +117,6 @@ return-type-inference = "always"
 strict-generic-narrowing = true
 strict-equality-semantics = true
 respect-type-ignore-comments = true
+
+[tool.ty.src]
+exclude = ["tests"]

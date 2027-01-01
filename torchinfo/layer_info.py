@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast, override
 
 import numpy as np
 import torch
@@ -20,7 +20,9 @@ except ImportError:
         return False
 
 
-DETECTED_INPUT_OUTPUT_TYPES = Sequence[Any] | Mapping[Any, torch.Tensor] | torch.Tensor
+DETECTED_INPUT_OUTPUT_TYPES = (
+    Sequence[Any] | Mapping[Any, torch.Tensor] | torch.Tensor | np.ndarray
+)
 
 
 class _ParamSize(NamedTuple):
@@ -79,6 +81,7 @@ class LayerInfo:
         self.output_bytes = 0
         self.macs = 0
 
+    @override
     def __repr__(self) -> str:
         return f"{self.class_name}: {self.depth}"
 
@@ -126,10 +129,10 @@ class LayerInfo:
                 size = [*size[:batch_dim], 1, *size[batch_dim + 1 :]]
 
         elif isinstance(inputs, Mapping):
-            output = list(inputs.values())[-1]
+            output = cast(DETECTED_INPUT_OUTPUT_TYPES, list(inputs.values())[-1])
             size, elem_bytes = nested_list_size(output)
             if batch_dim is not None:
-                size = [[*size[:batch_dim], 1, *size[batch_dim + 1 :]]]
+                size = [*size[:batch_dim], 1, *size[batch_dim + 1 :]]
 
         elif isinstance(inputs, torch.Tensor):
             size = list(inputs.size())
@@ -154,7 +157,7 @@ class LayerInfo:
                 f"{inputs}, type: {type(inputs)}"
             )
 
-        return size, elem_bytes
+        return cast(list[int], size), cast(int, elem_bytes)
 
     @staticmethod
     def get_param_count(
@@ -178,12 +181,12 @@ class LayerInfo:
     @staticmethod
     def get_kernel_size(module: nn.Module) -> int | list[int] | None:
         if hasattr(module, "kernel_size"):
-            k = module.kernel_size
+            k = cast(Any, module.kernel_size)
             kernel_size: int | list[int]
             if isinstance(k, Iterable) and (
                 not isinstance(k, torch.Tensor) or k.ndim > 0
             ):
-                kernel_size = list(k)
+                kernel_size = [int(value) for value in k]
             elif isinstance(k, (int, torch.Tensor)):
                 kernel_size = int(k)
             else:
@@ -194,7 +197,7 @@ class LayerInfo:
     @staticmethod
     def get_groups(module: nn.Module) -> int | None:
         if hasattr(module, "groups"):
-            return int(module.groups)  # type: ignore[arg-type]
+            return int(cast(Any, module.groups))
         return None
 
     def get_layer_name(self, show_var_name: bool, show_depth: bool) -> str:
@@ -264,7 +267,7 @@ class LayerInfo:
         parameter owned *directly* by this module (recurse=False), applying the
         same mask/lazy handling as calculate_num_params.
         """
-        contributions = []
+        contributions: list[tuple[int, int, int, bool]] = []
         for name, param in self.module.named_parameters(recurse=False):
             if is_lazy(param):
                 continue  # type: ignore[unreachable]
@@ -295,7 +298,8 @@ class LayerInfo:
             if name.startswith("parametrizations.") and is_parametrized(self.module):
                 name = name.split(".")[1]
                 # Reading the attribute would run the parametrization again.
-                parametrization = layers[id(self.module.parametrizations[name])]  # type: ignore[index]
+                parametrizations = cast(Mapping[str, nn.Module], getattr(self.module, "parametrizations"))
+                parametrization = layers[id(parametrizations[name])]
                 cur_params = (
                     prod(parametrization.output_size) if parametrization.executed else 0
                 )
@@ -447,7 +451,8 @@ class LayerInfo:
 def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], int]:
     """Flattens nested list size."""
     if hasattr(inputs, "tensors"):
-        size, elem_bytes = nested_list_size(inputs.tensors)
+        tensors = cast(DETECTED_INPUT_OUTPUT_TYPES, getattr(inputs, "tensors"))
+        size, elem_bytes = nested_list_size(tensors)
     elif isinstance(inputs, torch.Tensor):
         size, elem_bytes = list(inputs.size()), inputs.element_size()
     elif isinstance(inputs, np.ndarray):
@@ -457,38 +462,43 @@ def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], in
     elif not hasattr(inputs, "__getitem__") or not inputs:
         size, elem_bytes = [], 0
     elif isinstance(inputs, Mapping):
-        size, elem_bytes = nested_list_size(list(inputs.values()))
+        values = cast(DETECTED_INPUT_OUTPUT_TYPES, list(inputs.values()))
+        size, elem_bytes = nested_list_size(values)
     elif (
         hasattr(inputs, "size")
         and callable(inputs.size)
         and hasattr(inputs, "element_size")
         and callable(inputs.element_size)
     ):
-        size, elem_bytes = list(inputs.size()), inputs.element_size()
+        dynamic_inputs = cast(Any, inputs)
+        size, elem_bytes = list(dynamic_inputs.size()), dynamic_inputs.element_size()
     elif isinstance(inputs, (list, tuple)):
         size, elem_bytes = nested_list_size(inputs[0])
     else:
         size, elem_bytes = [], 0
 
-    return size, elem_bytes
+    return cast(list[int], size), cast(int, elem_bytes)
 
 
 def prod(num_list: Iterable[int] | torch.Size) -> int:
     result = 1
     if isinstance(num_list, Iterable):
-        for item in num_list:
-            result *= prod(item) if isinstance(item, Iterable) else item
+        for item in cast(Iterable[Any], num_list):
+            if isinstance(item, Iterable) and not isinstance(item, (int, torch.Tensor)):
+                result *= prod(cast(Iterable[int], item))
+            else:
+                result *= int(item)
     return result
 
 
 def rgetattr(module: nn.Module, attr: str) -> torch.Tensor | None:
     """Get the tensor submodule called attr from module."""
+    current: Any = module
     for attr_i in attr.split("."):
-        if not hasattr(module, attr_i):
+        if not hasattr(current, attr_i):
             return None
-        module = getattr(module, attr_i)
-    assert isinstance(module, torch.Tensor)  # type: ignore[unreachable]
-    return module  # type: ignore[unreachable]
+        current = getattr(current, attr_i)
+    return current if isinstance(current, torch.Tensor) else None
 
 
 def get_children_layers(summary_list: list[LayerInfo], index: int) -> list[LayerInfo]:
