@@ -28,13 +28,13 @@ dependencies = [
 [dependency-groups]
 dev = [
     "codecov",
-    "mypy",
     "pre-commit",
     "pytest",
     "pytest-cov",
     "ruff",
 	"setuptools<85",
     "transformers",
+    "ty",
     "types-setuptools",
     "types-tqdm",
 ]
@@ -61,13 +61,6 @@ torchinfo = [
 
 [tool.setuptools.dynamic.version]
 attr = "torchinfo.__version__"
-
-[tool.mypy]
-strict = true
-warn_unreachable = true
-disallow_any_unimported = true
-extra_checks = true
-enable_error_code = "ignore-without-code"
 
 [tool.ruff]
 target-version = "py314"
@@ -115,3 +108,12 @@ lint.ignore = [
 	"TRY301",  # Abstract `raise` to an inner function
 ]
 exclude = ["tests"] # TODO: check tests too
+
+[tool.ty.rules]
+all = "error"
+
+[tool.ty.analysis]
+return-type-inference = "always"
+strict-generic-narrowing = true
+strict-equality-semantics = true
+respect-type-ignore-comments = true
