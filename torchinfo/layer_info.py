@@ -69,8 +69,8 @@ class LayerInfo:
 
         # Statistics
         self.is_recursive = False
-        self.input_size: list[int] = []
-        self.output_size: list[int] = []
+        self.input_size: list[Any] = []
+        self.output_size: list[Any] = []
         self.kernel_size = self.get_kernel_size(module)
         self.groups = self.get_groups(module)
         self.trainable_params = 0
@@ -107,7 +107,7 @@ class LayerInfo:
     @staticmethod
     def calculate_size(
         inputs: DETECTED_INPUT_OUTPUT_TYPES | None, batch_dim: int | None
-    ) -> tuple[list[int], int]:
+    ) -> tuple[list[Any], int]:
         """
         Set input_size or output_size using the model's inputs.
         Returns the corrected shape of `inputs` and the size of
@@ -132,7 +132,7 @@ class LayerInfo:
             output = cast("DETECTED_INPUT_OUTPUT_TYPES", list(inputs.values())[-1])
             size, elem_bytes = nested_list_size(output)
             if batch_dim is not None:
-                size = [*size[:batch_dim], 1, *size[batch_dim + 1 :]]
+                size = [[*size[:batch_dim], 1, *size[batch_dim + 1 :]]]
 
         elif isinstance(inputs, torch.Tensor):
             size = list(inputs.size())
@@ -157,7 +157,7 @@ class LayerInfo:
                 f"{inputs}, type: {type(inputs)}"
             )
 
-        return cast("list[int]", size), cast("int", elem_bytes)
+        return size, cast("int", elem_bytes)
 
     @staticmethod
     def get_param_count(

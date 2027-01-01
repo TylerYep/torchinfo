@@ -1,7 +1,8 @@
 import copy
 import sys
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
+from typing import override
 
 import pytest
 import torch
@@ -529,6 +530,7 @@ def test_sparse_input(coalesced: bool) -> None:
             super().__init__()
             self.weight = nn.Parameter(torch.randn(in_features, out_features))
 
+        @override
         def forward(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
             return torch.spmm(adj, x @ self.weight)
 
@@ -538,8 +540,9 @@ def test_sparse_input(coalesced: bool) -> None:
             self.gc1 = GraphConvolution(16, 8)
             self.gc2 = GraphConvolution(8, 4)
 
+        @override
         def forward(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
-            out: torch.Tensor = self.gc2(torch.relu(self.gc1(x, adj)), adj)
+            out: torch.Tensor = cast(torch.Tensor, self.gc2(torch.relu(self.gc1(x, adj)), adj))
             return out
 
     features = torch.randn(10, 16)
@@ -914,8 +917,9 @@ def test_embedding_mult_adds() -> None:
             self.embedding = nn.Embedding(128000, 4096)
             self.linear = nn.Linear(4096, 10)
 
+        @override
         def forward(self, x: torch.Tensor) -> torch.Tensor:
-            output: torch.Tensor = self.linear(self.embedding(x).mean(dim=1))
+            output: torch.Tensor = cast(torch.Tensor, self.linear(self.embedding(x).mean(dim=1)))
             return output
 
     metrics = summary(
@@ -938,9 +942,10 @@ class PackedGRU(nn.Module):
         super().__init__()
         self.gru = nn.GRU(10, 20)
 
+    @override
     def forward(self, x: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
         out, _ = self.gru(pack_padded_sequence(x, lengths))
-        data: torch.Tensor = out.data
+        data: torch.Tensor = cast(torch.Tensor, out.data)
         return data
 
 
@@ -999,6 +1004,7 @@ def test_reparametrized_layer_mult_adds_match_plain_layer(
 
 def test_parametrized_weight_mult_adds() -> None:
     class LowRank(nn.Module):
+        @override
         def forward(self, left: torch.Tensor, right: torch.Tensor) -> torch.Tensor:
             return left @ right
 

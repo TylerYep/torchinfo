@@ -1,3 +1,4 @@
+from typing import Any, cast, override
 import pytest
 import torch
 
@@ -46,7 +47,7 @@ def test_input_size_possible_exceptions() -> None:
     with pytest.raises(ValueError):
         summary(test, input_size=[(3, 0)])
     with pytest.raises(TypeError):
-        summary(test, input_size={0: 1})  # type: ignore[invalid-argument-type]
+        summary(test, input_size=cast(Any, {0: 1}))
     with pytest.raises(TypeError):
         summary(test, input_size="hello")
 
@@ -64,8 +65,9 @@ def test_failed_keyword_device_transfer_does_not_leave_hooks() -> None:
             super().__init__()
             self.linear = torch.nn.Linear(2, 2)
 
+        @override
         def forward(self, x: torch.Tensor, *, bias: torch.Tensor) -> torch.Tensor:
-            result: torch.Tensor = self.linear(x)
+            result: torch.Tensor = cast(torch.Tensor, self.linear(x))
             return result + bias
 
     model = KeywordModel()

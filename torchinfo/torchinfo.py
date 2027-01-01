@@ -54,7 +54,7 @@ def summary(
     col_names: Iterable[str] | None = None,
     col_width: int = 25,
     depth: int = 3,
-    device: torch.device | None = None,
+    device: torch.device | str | None = None,
     dtypes: list[torch.dtype] | None = None,
     mode: str = "same",
     row_settings: Iterable[str] | None = None,
@@ -181,6 +181,9 @@ def summary(
         ModelStatistics object
                 See torchinfo/model_statistics.py for more information.
     """
+    if isinstance(device, str):
+        device = torch.device(device)
+
     input_data_specified = input_data is not None or input_size is not None
     columns: tuple[ColumnSettings, ...]
     if col_names is None:

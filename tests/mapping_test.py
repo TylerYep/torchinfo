@@ -1,7 +1,8 @@
 from collections import UserDict
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
+from typing import override
 
 import pytest
 import torch
@@ -20,10 +21,11 @@ class KeywordModel(nn.Module):
         super().__init__()
         self.linear = nn.Linear(3, 2)
 
+    @override
     def forward(
         self, x: torch.Tensor, mask: torch.Tensor, *, bias: torch.Tensor
     ) -> torch.Tensor:
-        result: torch.Tensor = self.linear(x * mask) + bias
+        result: torch.Tensor = cast(torch.Tensor, self.linear(x * mask) + bias)
         return result
 
 
@@ -34,6 +36,7 @@ class MappingLayer(nn.Module):
         self.factory = factory
         self.mapping_output = mapping_output
 
+    @override
     def forward(self, payload: Mapping[str, torch.Tensor]) -> Any:
         output = self.linear(payload["x"])
         return self.factory({"scores": output}) if self.mapping_output else output
@@ -44,6 +47,7 @@ class NestedModel(nn.Module):
         super().__init__()
         self.layer = MappingLayer(factory, mapping_output)
 
+    @override
     def forward(self, payload: Mapping[str, torch.Tensor]) -> Any:
         return self.layer(payload)
 
@@ -103,12 +107,12 @@ def test_nested_mapping_statistics(
     assert_same_statistics(actual, expected)
 
 
-@pytest.mark.parametrize("sequence_type", [list, tuple])  # type: ignore[dynamic-function-decorator-return]
-def test_sequence_inputs_still_work(sequence_type: type[Any]) -> None:
+def test_sequence_inputs_still_work() -> None:
     model = KeywordModel()
     data = [torch.ones(2, 3), torch.ones(2, 3)]
     bias = torch.ones(2)
-    result = summary(model, input_data=sequence_type(data), bias=bias, verbose=0)
-    assert result.total_params == 8
-    assert result.total_mult_adds == 16
-    assert result.summary_list[-1].output_size == [2, 2]
+    for sequence_type in (list, tuple):
+        result = summary(model, input_data=sequence_type(data), bias=bias, verbose=0)
+        assert result.total_params == 8
+        assert result.total_mult_adds == 16
+        assert result.summary_list[-1].output_size == [2, 2]

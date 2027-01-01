@@ -1,3 +1,4 @@
+from typing import override
 import torch
 import torch.nn.functional as F
 from torch import nn
@@ -16,6 +17,8 @@ class DoubleConvBlock(nn.Module):
             nn.BatchNorm2d(out_ch),
             nn.LeakyReLU(inplace=True),
         )
+
+    @override
 
     def forward(self, x):
         x = self.block(x)
@@ -36,6 +39,8 @@ class Double3DConvBlock(nn.Module):
             nn.LeakyReLU(inplace=True),
         )
 
+    @override
+
     def forward(self, x):
         x = self.block(x)
         return x
@@ -51,6 +56,8 @@ class ConvBlock(nn.Module):
             nn.BatchNorm2d(out_ch),
             nn.LeakyReLU(inplace=True),
         )
+
+    @override
 
     def forward(self, x):
         x = self.block(x)
@@ -70,6 +77,8 @@ class ASPPBlock(nn.Module):
         self.single_conv_block1_3x3 = ConvBlock(in_ch, out_ch, k_size=3, pad=6, dil=6)
         self.single_conv_block2_3x3 = ConvBlock(in_ch, out_ch, k_size=3, pad=12, dil=12)
         self.single_conv_block3_3x3 = ConvBlock(in_ch, out_ch, k_size=3, pad=18, dil=18)
+
+    @override
 
     def forward(self, x):
         x1 = F.interpolate(
@@ -109,6 +118,8 @@ class EncodingBranch(nn.Module):
         self.single_conv_block1_1x1 = ConvBlock(
             in_ch=128, out_ch=128, k_size=1, pad=0, dil=1
         )
+
+    @override
 
     def forward(self, x):
         x1 = self.double_3dconv_block1(x)
@@ -169,6 +180,8 @@ class TMVANet_Encoder(nn.Module):
         self.ad_single_conv_block1_1x1 = ConvBlock(
             in_ch=640, out_ch=128, k_size=1, pad=0, dil=1
         )
+
+    @override
 
     def forward(self, x_rd, x_ra, x_ad, printshape=False):
         # Backbone
@@ -241,6 +254,8 @@ class TMVANet_Decoder(nn.Module):
             in_channels=128, out_channels=n_classes, kernel_size=1
         )
 
+    @override
+
     def forward(self, x3, x2_rd, x2_ad, x2_ra):
         # Parallel decoding branches with upconvs
 
@@ -289,6 +304,8 @@ class TMVANet(nn.Module):
 
         self.encoder = TMVANet_Encoder(n_classes, n_frames)
         self.decoder = TMVANet_Decoder(n_classes, n_frames)
+
+    @override
 
     def forward(self, x_rd, x_ra, x_ad):
         x3, x2_rd, x2_ad, x2_ra = self.encoder(x_rd, x_ra, x_ad)
