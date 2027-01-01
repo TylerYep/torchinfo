@@ -302,7 +302,7 @@ def forward_pass(
             if isinstance(x, (list, tuple)):
                 _ = model(*x, **kwargs)
             elif isinstance(x, Mapping):
-                string_kwargs = cast(Mapping[str, Any], x)
+                string_kwargs = cast("Mapping[str, Any]", x)
                 _ = model(**string_kwargs, **kwargs)
             else:
                 # Should not reach this point, since process_input_data ensures
@@ -624,17 +624,17 @@ def get_correct_input_sizes(input_size: INPUT_SIZE_TYPE) -> CORRECTED_INPUT_SIZE
 
     if isinstance(input_size, list):
         if all(isinstance(size, int) for size in input_size):
-            return [tuple(cast(Sequence[int], input_size))]
-        return cast(CORRECTED_INPUT_SIZE_TYPE, input_size)
+            return [tuple(cast("Sequence[int]", input_size))]
+        return cast("CORRECTED_INPUT_SIZE_TYPE", input_size)
     if input_size and isinstance(input_size[0], (list, tuple, torch.Size)):
         corrected: CORRECTED_INPUT_SIZE_TYPE = []
         for size in input_size:
             if isinstance(size, (list, tuple)):
-                corrected.append(cast(Sequence[Any], size))
+                corrected.append(cast("Sequence[Any]", size))
             elif isinstance(size, torch.Size):
                 corrected.append(size)
         return corrected
-    return [cast(Sequence[Any] | torch.Size, input_size)]
+    return [cast("Sequence[Any] | torch.Size", input_size)]
 
 
 def resolve_layer_context(

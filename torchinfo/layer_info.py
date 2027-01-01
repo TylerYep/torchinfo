@@ -129,7 +129,7 @@ class LayerInfo:
                 size = [*size[:batch_dim], 1, *size[batch_dim + 1 :]]
 
         elif isinstance(inputs, Mapping):
-            output = cast(DETECTED_INPUT_OUTPUT_TYPES, list(inputs.values())[-1])
+            output = cast("DETECTED_INPUT_OUTPUT_TYPES", list(inputs.values())[-1])
             size, elem_bytes = nested_list_size(output)
             if batch_dim is not None:
                 size = [*size[:batch_dim], 1, *size[batch_dim + 1 :]]
@@ -157,7 +157,7 @@ class LayerInfo:
                 f"{inputs}, type: {type(inputs)}"
             )
 
-        return cast(list[int], size), cast(int, elem_bytes)
+        return cast("list[int]", size), cast("int", elem_bytes)
 
     @staticmethod
     def get_param_count(
@@ -181,7 +181,7 @@ class LayerInfo:
     @staticmethod
     def get_kernel_size(module: nn.Module) -> int | list[int] | None:
         if hasattr(module, "kernel_size"):
-            k = cast(Any, module.kernel_size)
+            k = cast("Any", module.kernel_size)
             kernel_size: int | list[int]
             if isinstance(k, Iterable) and (
                 not isinstance(k, torch.Tensor) or k.ndim > 0
@@ -197,7 +197,7 @@ class LayerInfo:
     @staticmethod
     def get_groups(module: nn.Module) -> int | None:
         if hasattr(module, "groups"):
-            return int(cast(Any, module.groups))
+            return int(cast("Any", module.groups))
         return None
 
     def get_layer_name(self, show_var_name: bool, show_depth: bool) -> str:
@@ -298,7 +298,9 @@ class LayerInfo:
             if name.startswith("parametrizations.") and is_parametrized(self.module):
                 name = name.split(".")[1]
                 # Reading the attribute would run the parametrization again.
-                parametrizations = cast(Mapping[str, nn.Module], getattr(self.module, "parametrizations"))
+                parametrizations = cast(
+                    "Mapping[str, nn.Module]", self.module.parametrizations
+                )
                 parametrization = layers[id(parametrizations[name])]
                 cur_params = (
                     prod(parametrization.output_size) if parametrization.executed else 0
@@ -451,7 +453,7 @@ class LayerInfo:
 def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], int]:
     """Flattens nested list size."""
     if hasattr(inputs, "tensors"):
-        tensors = cast(DETECTED_INPUT_OUTPUT_TYPES, getattr(inputs, "tensors"))
+        tensors = cast("DETECTED_INPUT_OUTPUT_TYPES", inputs.tensors)
         size, elem_bytes = nested_list_size(tensors)
     elif isinstance(inputs, torch.Tensor):
         size, elem_bytes = list(inputs.size()), inputs.element_size()
@@ -462,7 +464,7 @@ def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], in
     elif not hasattr(inputs, "__getitem__") or not inputs:
         size, elem_bytes = [], 0
     elif isinstance(inputs, Mapping):
-        values = cast(DETECTED_INPUT_OUTPUT_TYPES, list(inputs.values()))
+        values = cast("DETECTED_INPUT_OUTPUT_TYPES", list(inputs.values()))
         size, elem_bytes = nested_list_size(values)
     elif (
         hasattr(inputs, "size")
@@ -470,22 +472,22 @@ def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], in
         and hasattr(inputs, "element_size")
         and callable(inputs.element_size)
     ):
-        dynamic_inputs = cast(Any, inputs)
+        dynamic_inputs = cast("Any", inputs)
         size, elem_bytes = list(dynamic_inputs.size()), dynamic_inputs.element_size()
     elif isinstance(inputs, (list, tuple)):
         size, elem_bytes = nested_list_size(inputs[0])
     else:
         size, elem_bytes = [], 0
 
-    return cast(list[int], size), cast(int, elem_bytes)
+    return cast("list[int]", size), cast("int", elem_bytes)
 
 
 def prod(num_list: Iterable[int] | torch.Size) -> int:
     result = 1
     if isinstance(num_list, Iterable):
-        for item in cast(Iterable[Any], num_list):
+        for item in cast("Iterable[Any]", num_list):
             if isinstance(item, Iterable) and not isinstance(item, (int, torch.Tensor)):
-                result *= prod(cast(Iterable[int], item))
+                result *= prod(cast("Iterable[int]", item))
             else:
                 result *= int(item)
     return result
