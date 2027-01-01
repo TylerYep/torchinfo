@@ -33,7 +33,7 @@ dev = [
     "pytest",
     "pytest-cov",
     "ruff",
-	"setuptools<84",
+	"setuptools<85",
     "transformers",
     "types-setuptools",
     "types-tqdm",
