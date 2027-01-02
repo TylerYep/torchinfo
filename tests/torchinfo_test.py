@@ -1021,3 +1021,35 @@ def test_input_size_of_view_ignores_base_storage() -> None:
     view = summary(nn.Linear(10, 1), input_data=dataset[:2], verbose=0)
 
     assert view.total_input == owned.total_input
+
+
+@pytest.mark.parametrize(
+    "class_name", ["Projection", "ConvProjection", "ConvTransposeProjection", "LinearConv"]
+)
+@pytest.mark.parametrize("bias", [True, False])
+@pytest.mark.parametrize(
+    ("input_shape", "positions"),
+    [
+        ((5,), 1),
+        ((2, 5), 2),
+        ((2, 7, 5), 14),
+        ((2, 3, 4, 5), 24),
+        ((2, 0, 5), 0),
+    ],
+)
+def test_linear_subclass_mult_adds_count_each_position(
+    input_shape: tuple[int, ...], positions: int, bias: bool, class_name: str
+) -> None:
+    projection = type(class_name, (nn.Linear,), {})
+    model = projection(5, 3, bias=bias)
+    plain = nn.Linear(5, 3, bias=bias)
+    plain.load_state_dict(model.state_dict())
+    inputs = torch.randn(input_shape)
+    torch.testing.assert_close(model(inputs), plain(inputs))
+
+    result = summary(model, input_data=inputs, verbose=0)
+    reference = summary(plain, input_data=inputs, verbose=0)
+    num_params = sum(param.numel() for param in model.parameters())
+    assert result.total_params == reference.total_params == num_params
+    assert result.total_output_bytes == reference.total_output_bytes
+    assert result.total_mult_adds == reference.total_mult_adds == positions * num_params
