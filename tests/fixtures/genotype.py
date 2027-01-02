@@ -1,5 +1,5 @@
-# type: ignore
 from collections import namedtuple
+from typing import override
 
 import torch
 from torch import nn
@@ -18,6 +18,7 @@ class ReLUConvBN(nn.Module):
             nn.BatchNorm2d(C_out, affine=affine),
         )
 
+    @override
     def forward(self, x):
         return self.op(x)
 
@@ -52,6 +53,7 @@ class SepConv(nn.Module):
             nn.BatchNorm2d(C_out, affine=affine),
         )
 
+    @override
     def forward(self, x):
         return self.op(x)
 
@@ -65,6 +67,7 @@ class FactorizedReduce(nn.Module):
         self.conv_2 = nn.Conv2d(C_in, C_out // 2, 1, stride=2, padding=0, bias=False)
         self.bn = nn.BatchNorm2d(C_out, affine=affine)
 
+    @override
     def forward(self, x):
         x = self.relu(x)
         out = torch.cat([self.conv_1(x), self.conv_2(x[:, :, 1:, 1:])], dim=1)
@@ -106,9 +109,12 @@ class Cell(nn.Module):
                 op = IdentityModel() if stride == 1 else FactorizedReduce(C, C)
             elif name == "sep_conv_3x3":
                 op = SepConv(C, C, stride)
+            else:
+                raise ValueError(f"Unsupported operation: {name}")
             self._ops += [op]
         self._indices = indices
 
+    @override
     def forward(self, s0, s1, drop_prob):
         s0 = self.preprocess0(s0)
         s1 = self.preprocess1(s1)
@@ -148,6 +154,7 @@ class GenotypeNetwork(nn.Module):
             self.cells += [cell]
             C_prev_prev, C_prev = C_prev, cell.multiplier * C_curr
 
+    @override
     def forward(self, input_):
         s0 = s1 = self.stem(input_)
         for cell in self.cells:

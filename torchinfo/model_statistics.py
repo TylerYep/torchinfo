@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, override
 
 from .enums import Units
 from .formatting import CONVERSION_FACTORS, FormattingOptions
@@ -51,6 +51,7 @@ class ModelStatistics:
             layer_info.account_for_shared_params(seen_param_ids)
         self.formatting.set_layer_name_width(summary_list)
 
+    @override
     def __repr__(self) -> str:
         """Print results of the summary."""
         divider = "=" * self.formatting.get_total_width()
