@@ -496,9 +496,9 @@ def rgetattr(module: nn.Module, attr: str) -> torch.Tensor | None:
 
 def get_children_layers(summary_list: list[LayerInfo], index: int) -> list[LayerInfo]:
     """Fetches all of the children of a given layer."""
-    num_children = 0
-    for layer in summary_list[index + 1 :]:
-        if layer.depth <= summary_list[index].depth:
-            break
-        num_children += 1
-    return summary_list[index + 1 : index + 1 + num_children]
+    # Slicing the entire suffix for every layer copies even unrelated siblings.
+    depth = summary_list[index].depth
+    end = index + 1
+    while end < len(summary_list) and summary_list[end].depth > depth:
+        end += 1
+    return summary_list[index + 1 : end]
