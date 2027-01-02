@@ -1,4 +1,4 @@
-from typing import Any, cast, override
+from typing import cast, override
 
 import pytest
 import torch
@@ -23,7 +23,7 @@ def test_invalid_user_params() -> None:
     with pytest.raises(RuntimeError):
         summary(test, (1, 28, 28), torch.randn(1, 28, 28))
     with pytest.raises(RuntimeError):
-        summary(test, input_size=(1, 28, 28), device="lol")  # type: ignore[invalid-argument-type]
+        summary(test, input_size=(1, 28, 28), device="lol")  # ty: ignore[invalid-argument-type]
     with pytest.raises(RuntimeError):
         summary(test, device=torch.device("lol"))
 
@@ -48,7 +48,7 @@ def test_input_size_possible_exceptions() -> None:
     with pytest.raises(ValueError):
         summary(test, input_size=[(3, 0)])
     with pytest.raises(TypeError):
-        summary(test, input_size=cast(Any, {0: 1}))
+        summary(test, input_size={0: 1})  # ty: ignore[invalid-argument-type]
     with pytest.raises(TypeError):
         summary(test, input_size="hello")
 
