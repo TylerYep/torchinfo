@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, cast
+from typing import Any, NamedTuple
 
 import numpy as np
 import torch
 from torch import nn
 from torch.jit import ScriptModule
+from torch.nn.utils.parametrize import is_parametrized
 
 from .enums import ColumnSettings
 
@@ -20,6 +21,12 @@ except ImportError:
 
 
 DETECTED_INPUT_OUTPUT_TYPES = Sequence[Any] | Mapping[Any, torch.Tensor] | torch.Tensor
+
+
+class _ParamSize(NamedTuple):
+    numel: int
+    trainable: int
+    nbytes: int
 
 
 class LayerInfo:
@@ -42,6 +49,7 @@ class LayerInfo:
         )
         # {layer name: {col_name: value_for_row}}
         self.inner_layers: dict[str, dict[ColumnSettings, Any]] = {}
+        self.child_ids: dict[str, int] = {}
         self.depth = depth
         self.depth_index: int | None = None  # set at the very end
         self.children: list[LayerInfo] = []  # set at the very end
@@ -49,6 +57,12 @@ class LayerInfo:
         self.parent_info = parent_info
         self.var_name = var_name
         self.is_leaf_layer = not any(self.module.children())
+        # Parametrizing a layer (weight norm, spectral norm, ...) adds a child module
+        # that computes its weights. The layer itself still does the work of a leaf.
+        self.is_compute_layer = self.is_leaf_layer or (
+            is_parametrized(module)
+            and all(name == "parametrizations" for name, _ in module.named_children())
+        )
         self.contains_lazy_param = False
 
         # Statistics
@@ -60,6 +74,8 @@ class LayerInfo:
         self.trainable_params = 0
         self.num_params = 0
         self.param_bytes = 0
+        self._param_sizes: dict[int, _ParamSize] = {}
+        self._shared_ids: set[int] = set()
         self.output_bytes = 0
         self.macs = 0
 
@@ -199,7 +215,12 @@ class LayerInfo:
         self.num_params = 0
         self.param_bytes = 0
         self.trainable_params = 0
+        self._param_sizes.clear()
+        self._shared_ids.clear()
         self.inner_layers = {}
+        self.child_ids = {
+            name: id(child) for name, child in self.module.named_children()
+        }
 
         final_name = ""
         for name, param in self.module.named_parameters():
@@ -207,11 +228,15 @@ class LayerInfo:
                 self.contains_lazy_param = True  # type: ignore[unreachable]
                 continue
             cur_params, name = self.get_param_count(self.module, name, param)
-            self.param_bytes += param.element_size() * cur_params
-
-            self.num_params += cur_params
-            if param.requires_grad:
-                self.trainable_params += cur_params
+            size = _ParamSize(
+                cur_params,
+                cur_params if param.requires_grad else 0,
+                param.element_size() * cur_params,
+            )
+            self._param_sizes[id(param)] = size
+            self.param_bytes += size.nbytes
+            self.num_params += size.numel
+            self.trainable_params += size.trainable
 
             # kernel_size for inner layer parameters
             ksize = list(param.size())
@@ -238,13 +263,6 @@ class LayerInfo:
         Return (param_tensor_id, num_params, param_bytes, is_trainable) for each
         parameter owned *directly* by this module (recurse=False), applying the
         same mask/lazy handling as calculate_num_params.
-
-        Used to compute deduplicated global totals: a single tensor referenced by
-        more than one module (weight tying, e.g. tied embeddings / lm_head) is
-        counted once because every reference yields the same tensor id. Summing
-        the direct params of every module is equivalent to the previous
-        leaf + leftover scheme for models without sharing, but stays correct when
-        a tensor is shared across distinct modules.
         """
         contributions = []
         for name, param in self.module.named_parameters(recurse=False):
@@ -261,7 +279,37 @@ class LayerInfo:
             )
         return contributions
 
-    def calculate_macs(self) -> None:
+    def get_weight_sizes(self, layers: Mapping[int, LayerInfo]) -> dict[str, int]:
+        """
+        Return the number of elements in each tensor that the forward pass uses.
+
+        Weight norm, spectral norm and other parametrizations train tensors such as
+        weight_g and weight_v, weight_orig or parametrizations.weight.original, and
+        compute the weight from them. Those are replaced by the computed weight.
+
+        layers maps module ids to the LayerInfo of every module executed so far.
+        """
+        sizes = {}
+        for name, param in self.module.named_parameters():
+            cur_params, name = self.get_param_count(self.module, name, param)
+            if name.startswith("parametrizations.") and is_parametrized(self.module):
+                name = name.split(".")[1]
+                # Reading the attribute would run the parametrization again.
+                parametrization = layers[id(self.module.parametrizations[name])]  # type: ignore[index]
+                cur_params = (
+                    prod(parametrization.output_size) if parametrization.executed else 0
+                )
+            elif name.endswith(("_g", "_v", "_orig")):
+                computed_name = name.rpartition("_")[0]
+                computed = getattr(self.module, computed_name, None)
+                if isinstance(computed, torch.Tensor) and not isinstance(
+                    computed, nn.Parameter
+                ):
+                    name, cur_params = computed_name, computed.nelement()
+            sizes[name] = cur_params
+        return sizes
+
+    def calculate_macs(self, layers: Mapping[int, LayerInfo]) -> None:
         """
         Set MACs using the module's parameters and layer's output size, which is
         used for computing number of operations for Conv layers.
@@ -269,10 +317,18 @@ class LayerInfo:
         Please note: Returned MACs is the number of MACs for the full tensor,
         i.e., taking the batch-dimension into account.
         """
-        for name, param in self.module.named_parameters():
-            cur_params, name = self.get_param_count(self.module, name, param)
+        # Embedding lookups gather rows of the weight table; they perform no
+        # multiply-adds, however large the vocabulary is.
+        if isinstance(self.module, (nn.Embedding, nn.EmbeddingBag)) or (
+            self.class_name in ("Embedding", "EmbeddingBag")
+        ):
+            return
+        for name, cur_params in self.get_weight_sizes(layers).items():
             if name in ("weight", "bias"):
-                if "Conv" in self.class_name:
+                # Prefer the actual Linear type before the name-based fallbacks.
+                if isinstance(self.module, nn.Linear):
+                    self.macs += int(cur_params * prod(self.output_size[:-1]))
+                elif "Conv" in self.class_name:
                     size = self.output_size
                     if "ConvTranspose" in self.class_name and name == "weight":
                         # Transposed convolution applies weights per input position.
@@ -319,11 +375,11 @@ class LayerInfo:
         """Convert MACs to string."""
         if self.macs <= 0:
             return "--"
-        if self.is_leaf_layer:
+        if self.is_compute_layer:
             return f"{self.macs:,}"
         if reached_max_depth:
             sum_child_macs = sum(
-                child.macs for child in self.children if child.is_leaf_layer
+                child.macs for child in self.children if child.is_compute_layer
             )
             return f"{sum_child_macs:,}"
         return "--"
@@ -335,8 +391,9 @@ class LayerInfo:
         if self.is_recursive:
             return "(recursive)"
         if reached_max_depth or self.is_leaf_layer:
-            param_count_str = f"{self.num_params:,}"
-            return param_count_str if self.trainable_params else f"({param_count_str})"
+            params = self._row_size(reached_max_depth)
+            count = f"{params.numel:,}"
+            return count if params.trainable else f"({count})"
         leftover_params = self.leftover_params()
         return f"{leftover_params:,}" if leftover_params > 0 else "--"
 
@@ -350,68 +407,53 @@ class LayerInfo:
             return zero
         if self.is_recursive:
             return "(recursive)"
-        params = (
-            self.num_params
-            if reached_max_depth or self.is_leaf_layer
-            else self.leftover_params()
-        )
+        params = self._row_size(reached_max_depth).numel
         if params == 0:
             return zero
         return f"{params / total_params:>{precision + spacing}.{precision}%}"
 
-    def _leftover(self, attr: str) -> int:
-        """
-        Shared implementation for the leftover_* properties: the amount of `attr`
-        (num_params / trainable_params / param_bytes) owned directly by this layer
-        and not already accounted for by a descendant row in the summary.
+    def _child_param_ids(self) -> set[int]:
+        return {
+            param_id
+            for child in self.children
+            if child.depth == self.depth + 1
+            for param_id in child._param_sizes
+        }
 
-        Each distinct child module is subtracted at most once (keyed by layer_id),
-        which matters when a module is reused: it appears in this layer's
-        named_parameters only once, but shows up as several rows. A recursive
-        child's whole subtree is counted at its non-recursive occurrence (here or
-        under another parent), so its `attr` is subtracted once and its subtree is
-        skipped.
-        """
-        total = cast("int", getattr(self, attr))
-        children = self.children
-        seen: set[int] = set()
-        i, n = 0, len(children)
-        while i < n:
-            child = children[i]
-            if child.is_recursive:
-                if child.layer_id not in seen:
-                    seen.add(child.layer_id)
-                    total -= cast("int", getattr(child, attr))
-                # Skip the rest of the recursive subtree; it is part of `child`.
-                i += 1
-                while i < n and children[i].depth > child.depth:
-                    i += 1
-                continue
-            seen.add(child.layer_id)
-            total -= (
-                cast("int", getattr(child, attr))
-                if child.is_leaf_layer
-                else child._leftover(attr)
-            )
-            i += 1
-        return total
+    def account_for_shared_params(self, seen: set[int]) -> None:
+        """Credit a tied tensor to its first row, including when rows are collapsed."""
+        if self.is_recursive:
+            return
+        ids = self._param_sizes.keys()
+        self._shared_ids = ids & seen
+        if self.num_params and ids <= seen:
+            self.is_recursive = True
+            return
+        # Children will claim their parameters when we visit their rows. Leave
+        # parameters of unexecuted children on the nearest visible ancestor.
+        seen.update(ids - self._child_param_ids())
+
+    def _row_size(self, reached_max_depth: bool) -> _ParamSize:
+        """Exclude parameters credited to earlier rows or visible children."""
+        if (reached_max_depth or self.is_leaf_layer) and not self._shared_ids:
+            return _ParamSize(self.num_params, self.trainable_params, self.param_bytes)
+        ids = self._param_sizes.keys() - self._shared_ids
+        if not reached_max_depth:
+            ids.difference_update(self._child_param_ids())
+        return _ParamSize(
+            sum(self._param_sizes[i].numel for i in ids),
+            sum(self._param_sizes[i].trainable for i in ids),
+            sum(self._param_sizes[i].nbytes for i in ids),
+        )
 
     def leftover_params(self) -> int:
-        """
-        Leftover params are the number of params this current layer has that are not
-        included in the child num_param counts.
-        """
-        return self._leftover("num_params")
+        return self._row_size(reached_max_depth=False).numel
 
     def leftover_trainable_params(self) -> int:
-        return self._leftover("trainable_params")
+        return self._row_size(reached_max_depth=False).trainable
 
     def leftover_param_bytes(self) -> int:
-        """
-        Leftover param bytes are the bytes of this layer's params that are not
-        included in the child param_bytes counts.
-        """
-        return self._leftover("param_bytes")
+        return self._row_size(reached_max_depth=False).nbytes
 
 
 def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], int]:
