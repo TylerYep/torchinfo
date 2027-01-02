@@ -39,8 +39,7 @@ class LinearModel(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = cast(torch.Tensor, self.layers(x))
-        return x
+        return self.layers(x)  # ty: ignore[unsound-return]
 
 
 class UninitializedParameterModel(nn.Module):
@@ -606,7 +605,7 @@ class PartialJITModel(nn.Module):
         x = F.relu(F.max_pool2d(self.conv2_drop(self.conv2(x)), 2))
         x = x.view(-1, 320)
         x = F.relu(self.fc1(x))
-        x = cast(torch.Tensor, self.fc2(x))
+        x = self.fc2(x)  # ty: ignore[unsound-assignment]
         return F.log_softmax(x, dim=1)
 
 
