@@ -158,13 +158,17 @@ def test_multiple_input_types() -> None:
     input_size = (1, 300)
     if torch.cuda.is_available():
         dtypes = [
-            torch.cuda.FloatTensor,  # type: ignore[attr-defined]
-            torch.cuda.LongTensor,  # type: ignore[attr-defined]
+            torch.cuda.FloatTensor,  # ty: ignore[missing-attribute]
+            torch.cuda.LongTensor,  # ty: ignore[missing-attribute]
         ]
     else:
         dtypes = [torch.FloatTensor, torch.LongTensor]
 
-    results = summary(model, input_size=[input_size, input_size], dtypes=dtypes)
+    results = summary(
+        model,
+        input_size=[input_size, input_size],
+        dtypes=dtypes,  # ty: ignore[invalid-argument-type]
+    )
 
     assert results.total_params == 31120
     assert results.trainable_params == 31120
