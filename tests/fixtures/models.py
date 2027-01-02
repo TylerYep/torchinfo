@@ -490,7 +490,7 @@ class ContainerModule(nn.Module):
         self._layers.append(ContainerChildModule())
         self._layers.append(nn.Linear(5, 5))
         # Add None, but filter out this value later.
-        self._layers.append(None)  # type: ignore[arg-type]
+        self._layers.add_module(str(len(self._layers)), None)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         out = x
@@ -753,10 +753,10 @@ class RegisterParameter(nn.Sequential):
             "weights", nn.Parameter(torch.zeros(len(blocks)).to(torch.float))
         )
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, input: torch.Tensor) -> torch.Tensor:
         for k, block in enumerate(self):
-            x += self.weights[k] * block(x)
-        return x
+            input += self.weights[k] * block(input)
+        return input
 
 
 class ParameterFCNet(nn.Module):

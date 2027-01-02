@@ -52,14 +52,14 @@ class TestGPU:
         model = SingleInputNet()
         # input_size
         summary(
-            model, input_size=(5, 1, 28, 28), device="cuda"  # type: ignore[arg-type]
+            model, input_size=(5, 1, 28, 28), device="cuda"  # ty: ignore[invalid-argument-type]
         )
 
         # input_data
         model = SingleInputNet()
         input_data = torch.randn(5, 1, 28, 28)
         summary(model, input_data=input_data)
-        summary(model, input_data=input_data, device="cuda")  # type: ignore[arg-type]
+        summary(model, input_data=input_data, device="cuda")  # ty: ignore[invalid-argument-type]
         summary(model, input_data=input_data.to("cuda"))
         # device= is for input_size only; input_data is not relocated to match it.
         model_cuda = SingleInputNet().cuda()
