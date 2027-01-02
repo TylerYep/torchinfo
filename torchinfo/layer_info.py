@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, Protocol, runtime_checkable
 
 import numpy as np
 import torch
@@ -20,7 +20,21 @@ except ImportError:
         return False
 
 
-DETECTED_INPUT_OUTPUT_TYPES = Sequence[Any] | Mapping[Any, torch.Tensor] | torch.Tensor
+DETECTED_INPUT_OUTPUT_TYPES = (
+    Sequence[Any] | Mapping[Any, torch.Tensor] | torch.Tensor | np.ndarray
+)
+
+
+@runtime_checkable
+class _HasTensors(Protocol):
+    tensors: DETECTED_INPUT_OUTPUT_TYPES
+
+
+@runtime_checkable
+class _HasSizeAndElementSize(Protocol):
+    def size(self) -> Sequence[int]: ...
+
+    def element_size(self) -> int: ...
 
 
 class _ParamSize(NamedTuple):
@@ -67,8 +81,8 @@ class LayerInfo:
 
         # Statistics
         self.is_recursive = False
-        self.input_size: list[int] = []
-        self.output_size: list[int] = []
+        self.input_size: list[Any] = []
+        self.output_size: list[Any] = []
         self.kernel_size = self.get_kernel_size(module)
         self.groups = self.get_groups(module)
         self.trainable_params = 0
@@ -104,7 +118,7 @@ class LayerInfo:
     @staticmethod
     def calculate_size(
         inputs: DETECTED_INPUT_OUTPUT_TYPES | None, batch_dim: int | None
-    ) -> tuple[list[int], int]:
+    ) -> tuple[list[Any], int]:
         """
         Set input_size or output_size using the model's inputs.
         Returns the corrected shape of `inputs` and the size of
@@ -194,7 +208,7 @@ class LayerInfo:
     @staticmethod
     def get_groups(module: nn.Module) -> int | None:
         if hasattr(module, "groups"):
-            return int(module.groups)  # type: ignore[arg-type]
+            return int(module.groups)
         return None
 
     def get_layer_name(self, show_var_name: bool, show_depth: bool) -> str:
@@ -295,7 +309,8 @@ class LayerInfo:
             if name.startswith("parametrizations.") and is_parametrized(self.module):
                 name = name.split(".")[1]
                 # Reading the attribute would run the parametrization again.
-                parametrization = layers[id(self.module.parametrizations[name])]  # type: ignore[index]
+                parametrizations = self.module.parametrizations
+                parametrization = layers[id(parametrizations[name])]
                 cur_params = (
                     prod(parametrization.output_size) if parametrization.executed else 0
                 )
@@ -449,7 +464,7 @@ class LayerInfo:
 
 def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], int]:
     """Flattens nested list size."""
-    if hasattr(inputs, "tensors"):
+    if isinstance(inputs, _HasTensors):
         size, elem_bytes = nested_list_size(inputs.tensors)
     elif isinstance(inputs, torch.Tensor):
         size, elem_bytes = list(inputs.size()), inputs.element_size()
@@ -461,12 +476,7 @@ def nested_list_size(inputs: DETECTED_INPUT_OUTPUT_TYPES) -> tuple[list[int], in
         size, elem_bytes = [], 0
     elif isinstance(inputs, Mapping):
         size, elem_bytes = nested_list_size(list(inputs.values()))
-    elif (
-        hasattr(inputs, "size")
-        and callable(inputs.size)
-        and hasattr(inputs, "element_size")
-        and callable(inputs.element_size)
-    ):
+    elif isinstance(inputs, _HasSizeAndElementSize):
         size, elem_bytes = list(inputs.size()), inputs.element_size()
     elif isinstance(inputs, (list, tuple)):
         size, elem_bytes = nested_list_size(inputs[0])

@@ -1,4 +1,3 @@
-# type: ignore
 from collections import namedtuple
 
 import torch

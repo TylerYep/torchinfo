@@ -1,5 +1,5 @@
 ci:
-  skip: [mypy, pytest]
+  skip: [ty, pytest]
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8
@@ -10,17 +10,17 @@ repos:
 
   - repo: local
     hooks:
-      - id: mypy
-        name: mypy
-        entry: uv run mypy
-        language: python
+      - id: ty
+        name: ty
+        entry: uv run ty check
+        language: system
         types: [python]
-        require_serial: true
+        pass_filenames: false
 
       - id: pytest
         name: pytest
         entry: uv run pytest --cov=torchinfo --cov-report=html --durations=0
-        language: python
+        language: system
         types: [python]
         always_run: true
         pass_filenames: false
