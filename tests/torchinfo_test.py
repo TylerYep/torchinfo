@@ -136,6 +136,19 @@ def test_preserve_module_training_modes(
     assert all(not module._forward_pre_hooks for module in model.modules())
 
 
+def test_children_stop_at_the_next_sibling() -> None:
+    model = nn.Sequential(
+        nn.Sequential(nn.Identity(), nn.Sequential(nn.ReLU())),
+        nn.Sequential(nn.Identity()),
+    )
+    layers = summary(model, input_size=(1, 4), verbose=0).summary_list
+    assert layers[0].children == layers[1:]
+    assert layers[1].children == layers[2:5]
+    assert layers[3].children == [layers[4]]
+    assert layers[5].children == [layers[6]]
+    assert all(not layers[i].children for i in (2, 4, 6))
+
+
 def test_preserve_shared_module_training_modes() -> None:
     shared = nn.Linear(3, 3)
     model = nn.Sequential(nn.Sequential(shared), nn.Sequential(shared))
