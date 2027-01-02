@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Iterator, Tuple
 
 import pytest
+import torch
 
 from torchinfo import ModelStatistics
 from torchinfo.enums import ColumnSettings
@@ -35,6 +36,8 @@ def verify_capsys(
         return
 
     if test_name == "input_size_half_precision":
+        return
+    if test_name in ("jit", "partial_jit") and not hasattr(torch.jit, "script"):
         return
 
     verify_output(capsys, f"tests/test_output/{test_name}.out")

@@ -52,7 +52,9 @@ class TestGPU:
         model = SingleInputNet()
         # input_size
         summary(
-            model, input_size=(5, 1, 28, 28), device="cuda"  # type: ignore[invalid-argument-type]
+            model,
+            input_size=(5, 1, 28, 28),
+            device="cuda",  # type: ignore[invalid-argument-type]
         )
 
         # input_data
