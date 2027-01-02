@@ -884,6 +884,76 @@ def test_normal_distribution_output() -> None:
     assert metrics.total_params == 110  # two Linear(10, 5) layers: 2 * 55
 
 
+def test_missing_element_size() -> None:
+    # Regression test for #204: custom tensor objects with size() but no
+    # element_size() should report their shape with 0 element bytes instead of
+    # raising AttributeError or TypeError.
+    class SizedOnlyTensor:
+        def __init__(self, shape: torch.Size) -> None:
+            self._shape = shape
+
+        def size(self) -> torch.Size:
+            return self._shape
+
+    class IndexableSizedOnlyTensor(SizedOnlyTensor):
+        def __getitem__(self, idx: int) -> Any:
+            return self
+
+    class SizedWithBytesTensor(SizedOnlyTensor):
+        def element_size(self) -> int:
+            return 4
+
+    class SizedDataWrapper:
+        def __init__(self, shape: torch.Size) -> None:
+            self.data = SizedOnlyTensor(shape)
+
+    class LiftLayer(nn.Module):
+        def __init__(self, mode: str) -> None:
+            super().__init__()
+            self.mode = mode
+
+        def forward(self, x: torch.Tensor) -> Any:
+            if self.mode == "wrap_data":
+                return SizedDataWrapper(x.size())
+            if self.mode == "indexable":
+                return IndexableSizedOnlyTensor(x.size())
+            if self.mode == "with_bytes":
+                return SizedWithBytesTensor(x.size())
+            if self.mode == "tuple":
+                return (SizedOnlyTensor(x.size()),)
+            return SizedOnlyTensor(x.size())
+
+    class ConsumeLayer(nn.Module):
+        def forward(self, x: Any) -> torch.Tensor:
+            if isinstance(x, tuple):
+                x = x[0]
+            shape = x.data.size() if hasattr(x, "data") else x.size()
+            return torch.zeros(shape)
+
+    class CustomTensorModel(nn.Module):
+        def __init__(self, mode: str) -> None:
+            super().__init__()
+            self.lift = LiftLayer(mode)
+            self.consume = ConsumeLayer()
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            out: torch.Tensor = self.consume(self.lift(x))
+            return out
+
+    for mode in ("direct", "wrap_data", "indexable", "tuple"):
+        result = summary(CustomTensorModel(mode), input_size=(2, 3, 4), verbose=0)
+        assert result.summary_list[1].output_size == [2, 3, 4]
+        assert result.summary_list[1].output_bytes == 0
+        assert result.summary_list[2].input_size == [2, 3, 4]
+
+    bytes_result = summary(
+        CustomTensorModel("with_bytes"), input_size=(2, 3, 4), verbose=0
+    )
+    assert bytes_result.summary_list[1].output_size == [2, 3, 4]
+    assert bytes_result.summary_list[1].output_bytes == 2 * 3 * 4 * 4
+    assert bytes_result.summary_list[2].input_size == [2, 3, 4]
+
+
 def test_conv_transpose_mult_adds() -> None:
     # Transposed convolutions multiply every input element with the kernel, so
     # weight mult-adds scale with the input size and bias mult-adds with the output.
@@ -1023,71 +1093,33 @@ def test_input_size_of_view_ignores_base_storage() -> None:
     assert view.total_input == owned.total_input
 
 
-def test_missing_element_size() -> None:
-    # Regression test for #204: custom tensor objects with size() but no
-    # element_size() should report their shape with 0 element bytes instead of
-    # raising AttributeError or TypeError.
-    class SizedOnlyTensor:
-        def __init__(self, shape: torch.Size) -> None:
-            self._shape = shape
+@pytest.mark.parametrize(
+    "class_name", ["Projection", "ConvProjection", "ConvTransposeProjection", "LinearConv"]
+)
+@pytest.mark.parametrize("bias", [True, False])
+@pytest.mark.parametrize(
+    ("input_shape", "positions"),
+    [
+        ((5,), 1),
+        ((2, 5), 2),
+        ((2, 7, 5), 14),
+        ((2, 3, 4, 5), 24),
+        ((2, 0, 5), 0),
+    ],
+)
+def test_linear_subclass_mult_adds_count_each_position(
+    input_shape: tuple[int, ...], positions: int, bias: bool, class_name: str
+) -> None:
+    projection = type(class_name, (nn.Linear,), {})
+    model = projection(5, 3, bias=bias)
+    plain = nn.Linear(5, 3, bias=bias)
+    plain.load_state_dict(model.state_dict())
+    inputs = torch.randn(input_shape)
+    torch.testing.assert_close(model(inputs), plain(inputs))
 
-        def size(self) -> torch.Size:
-            return self._shape
-
-    class IndexableSizedOnlyTensor(SizedOnlyTensor):
-        def __getitem__(self, idx: int) -> Any:
-            return self
-
-    class SizedWithBytesTensor(SizedOnlyTensor):
-        def element_size(self) -> int:
-            return 4
-
-    class SizedDataWrapper:
-        def __init__(self, shape: torch.Size) -> None:
-            self.data = SizedOnlyTensor(shape)
-
-    class LiftLayer(nn.Module):
-        def __init__(self, mode: str) -> None:
-            super().__init__()
-            self.mode = mode
-
-        def forward(self, x: torch.Tensor) -> Any:
-            if self.mode == "wrap_data":
-                return SizedDataWrapper(x.size())
-            if self.mode == "indexable":
-                return IndexableSizedOnlyTensor(x.size())
-            if self.mode == "with_bytes":
-                return SizedWithBytesTensor(x.size())
-            if self.mode == "tuple":
-                return (SizedOnlyTensor(x.size()),)
-            return SizedOnlyTensor(x.size())
-
-    class ConsumeLayer(nn.Module):
-        def forward(self, x: Any) -> torch.Tensor:
-            if isinstance(x, tuple):
-                x = x[0]
-            shape = x.data.size() if hasattr(x, "data") else x.size()
-            return torch.zeros(shape)
-
-    class CustomTensorModel(nn.Module):
-        def __init__(self, mode: str) -> None:
-            super().__init__()
-            self.lift = LiftLayer(mode)
-            self.consume = ConsumeLayer()
-
-        def forward(self, x: torch.Tensor) -> torch.Tensor:
-            out: torch.Tensor = self.consume(self.lift(x))
-            return out
-
-    for mode in ("direct", "wrap_data", "indexable", "tuple"):
-        result = summary(CustomTensorModel(mode), input_size=(2, 3, 4), verbose=0)
-        assert result.summary_list[1].output_size == [2, 3, 4]
-        assert result.summary_list[1].output_bytes == 0
-        assert result.summary_list[2].input_size == [2, 3, 4]
-
-    bytes_result = summary(
-        CustomTensorModel("with_bytes"), input_size=(2, 3, 4), verbose=0
-    )
-    assert bytes_result.summary_list[1].output_size == [2, 3, 4]
-    assert bytes_result.summary_list[1].output_bytes == 2 * 3 * 4 * 4
-    assert bytes_result.summary_list[2].input_size == [2, 3, 4]
+    result = summary(model, input_data=inputs, verbose=0)
+    reference = summary(plain, input_data=inputs, verbose=0)
+    num_params = sum(param.numel() for param in model.parameters())
+    assert result.total_params == reference.total_params == num_params
+    assert result.total_output_bytes == reference.total_output_bytes
+    assert result.total_mult_adds == reference.total_mult_adds == positions * num_params
