@@ -108,12 +108,3 @@ lint.ignore = [
 	"TRY301",  # Abstract `raise` to an inner function
 ]
 exclude = ["tests"] # TODO: check tests too
-
-[tool.ty.rules]
-all = "error"
-
-[tool.ty.analysis]
-return-type-inference = "always"
-strict-generic-narrowing = true
-strict-equality-semantics = true
-respect-type-ignore-comments = true

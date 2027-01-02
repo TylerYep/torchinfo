@@ -39,7 +39,7 @@ class LinearModel(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.layers(x)  # ty: ignore[unsound-return]
+        return self.layers(x)
 
 
 class UninitializedParameterModel(nn.Module):
@@ -77,7 +77,7 @@ class SingleInputNet(nn.Module):
         x = F.relu(F.max_pool2d(self.conv2_drop(self.conv2(x)), 2))
         x = x.view(-1, 320)
         x = F.relu(self.fc1(x))
-        x = cast(torch.Tensor, self.fc2(x))
+        x = self.fc2(x)
         return F.log_softmax(x, dim=1)
 
 
@@ -95,10 +95,10 @@ class MultipleInputNetDifferentDtypes(nn.Module):
     @override
     def forward(self, x1: torch.Tensor, x2: torch.Tensor) -> torch.Tensor:
         x1 = F.relu(self.fc1a(x1))
-        x1 = cast(torch.Tensor, self.fc1b(x1))
+        x1 = self.fc1b(x1)
         x2 = x2.type(torch.float)
         x2 = F.relu(self.fc2a(x2))
-        x2 = cast(torch.Tensor, self.fc2b(x2))
+        x2 = self.fc2b(x2)
         x = torch.cat((x1, x2), 0)
         return F.log_softmax(x, dim=1)
 
@@ -118,7 +118,7 @@ class ScalarNet(nn.Module):
             out = self.conv1(out)
         else:
             out = self.conv2(out)
-        return cast(torch.Tensor, out)  # type: ignore[no-any-return]
+        return out  # type: ignore[no-any-return]
 
 
 class LSTMNet(nn.Module):
@@ -144,7 +144,7 @@ class LSTMNet(nn.Module):
         out, hidden = self.encoder(embed)
         out = self.decoder(out)
         out = out.view(-1, out.size(2))
-        return cast(tuple[torch.Tensor, torch.Tensor], (out, hidden))
+        return out, hidden
 
 
 class RecursiveNet(nn.Module):
@@ -163,7 +163,7 @@ class RecursiveNet(nn.Module):
         for _ in range(3):
             out = self.conv1(out)
             out = self.conv1(out)
-        return cast(torch.Tensor, out)
+        return out
 
 
 class CustomParameter(nn.Module):
@@ -215,21 +215,21 @@ class SiameseNets(nn.Module):
 
     @override
     def forward(self, x1: torch.Tensor, x2: torch.Tensor) -> torch.Tensor:
-        x1 = cast(torch.Tensor, self.pooling(F.relu(self.conv1(x1))))
-        x1 = cast(torch.Tensor, self.pooling(F.relu(self.conv2(x1))))
-        x1 = cast(torch.Tensor, self.pooling(F.relu(self.conv3(x1))))
-        x1 = cast(torch.Tensor, self.pooling(F.relu(self.conv4(x1))))
+        x1 = self.pooling(F.relu(self.conv1(x1)))
+        x1 = self.pooling(F.relu(self.conv2(x1)))
+        x1 = self.pooling(F.relu(self.conv3(x1)))
+        x1 = self.pooling(F.relu(self.conv4(x1)))
 
-        x2 = cast(torch.Tensor, self.pooling(F.relu(self.conv1(x2))))
-        x2 = cast(torch.Tensor, self.pooling(F.relu(self.conv2(x2))))
-        x2 = cast(torch.Tensor, self.pooling(F.relu(self.conv3(x2))))
-        x2 = cast(torch.Tensor, self.pooling(F.relu(self.conv4(x2))))
+        x2 = self.pooling(F.relu(self.conv1(x2)))
+        x2 = self.pooling(F.relu(self.conv2(x2)))
+        x2 = self.pooling(F.relu(self.conv3(x2)))
+        x2 = self.pooling(F.relu(self.conv4(x2)))
 
         batch_size = x1.size(0)
         x1 = x1.view(batch_size, -1)
         x2 = x2.view(batch_size, -1)
-        x1 = cast(torch.Tensor, self.fc1(x1))
-        x2 = cast(torch.Tensor, self.fc1(x2))
+        x1 = self.fc1(x1)
+        x2 = self.fc1(x2)
 
         metric = torch.abs(x1 - x2)
         similarity = torch.sigmoid(self.fc2(self.dropout(metric)))
@@ -250,17 +250,17 @@ class FunctionalNet(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = cast(torch.Tensor, self.conv1(x))
+        x = self.conv1(x)
         x = F.relu(x)
         x = F.max_pool2d(x, 2, 2)
-        x = cast(torch.Tensor, self.conv2(x))
+        x = self.conv2(x)
         x = F.relu(x)
         x = F.max_pool2d(x, 2, 2)
         x = x.view(-1, 2048)
-        x = cast(torch.Tensor, self.fc1(x))
+        x = self.fc1(x)
         x = F.relu(x)
-        x = cast(torch.Tensor, self.dropout1(x))
-        x = cast(torch.Tensor, self.fc2(x))
+        x = self.dropout1(x)
+        x = self.fc2(x)
         output = F.log_softmax(x, dim=1)
         return output
 
@@ -278,16 +278,16 @@ class ReturnDictLayer(nn.Module):
     @override
     def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
         activation_dict = {}
-        x = cast(torch.Tensor, self.conv1(x))
+        x = self.conv1(x)
         activation_dict["conv1"] = x
         x = F.relu(F.max_pool2d(x, 2))
-        x = cast(torch.Tensor, self.conv2(x))
+        x = self.conv2(x)
         activation_dict["conv2"] = x
         x = F.relu(F.max_pool2d(x, 2))
         x = x.view(-1, 320)
         x = F.relu(self.fc1(x))
         activation_dict["fc1"] = x
-        x = cast(torch.Tensor, self.fc2(x))
+        x = self.fc2(x)
         activation_dict["fc2"] = x
         x = F.log_softmax(x, dim=1)
         activation_dict["output"] = x
@@ -304,7 +304,7 @@ class ReturnDict(nn.Module):
     @override
     def forward(self, x: torch.Tensor, y: Any) -> dict[str, torch.Tensor]:
         del y
-        activation_dict: dict[str, torch.Tensor] = cast(dict[str, torch.Tensor], self.return_dict(x))
+        activation_dict: dict[str, torch.Tensor] = self.return_dict(x)
         return activation_dict
 
 
@@ -325,7 +325,7 @@ class DictWithNonTensorValues(nn.Module):
 
     @override
     def forward(self, x: dict[str, Any]) -> torch.Tensor:
-        tensor: torch.Tensor = cast(torch.Tensor, x["tensor"])
+        tensor: torch.Tensor = x["tensor"]
         return tensor * 2
 
 
@@ -343,8 +343,8 @@ class ModuleDictModel(nn.Module):
     def forward(
         self, x: torch.Tensor, layer_type: str, activation_type: str
     ) -> torch.Tensor:
-        x = cast(torch.Tensor, self.choices[layer_type](x))
-        x = cast(torch.Tensor, self.activations[activation_type](x))
+        x = self.choices[layer_type](x)
+        x = self.activations[activation_type](x)
         return x
 
 
@@ -367,8 +367,8 @@ class HighlyNestedDictModel(nn.Module):
     def forward(
         self, x: torch.Tensor
     ) -> dict[str, tuple[dict[str, list[ObjectWithTensors]]]]:
-        x = cast(torch.Tensor, self.lin1(x))
-        x = cast(torch.Tensor, self.lin2(x))
+        x = self.lin1(x)
+        x = self.lin2(x)
         x = F.softmax(x, dim=0)
         return {"foo": ({"bar": [ObjectWithTensors(x)]},)}
 
@@ -465,12 +465,12 @@ class EdgeCaseModel(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> Any:
-        x = cast(torch.Tensor, self.conv1(x))
-        x = cast(torch.Tensor, self.model("string output" if self.return_str else x))
+        x = self.conv1(x)
+        x = self.model("string output" if self.return_str else x)
         if self.throw_error:
-            x = cast(torch.Tensor, self.conv1(x))
+            x = self.conv1(x)
         if self.return_class:
-            x = cast(torch.Tensor, self.model(EdgeCaseModel))
+            x = self.model(EdgeCaseModel)
         return x
 
 
@@ -509,12 +509,12 @@ class ContainerModule(nn.Module):
 
     def __init__(self) -> None:
         super().__init__()
-        self._layers: Any = nn.ModuleList()
+        self._layers = nn.ModuleList()
         self._layers.append(nn.Linear(5, 5))
         self._layers.append(ContainerChildModule())
         self._layers.append(nn.Linear(5, 5))
         # Add None, but filter out this value later.
-        self._layers.append(None)
+        self._layers.add_module(str(len(self._layers)), None)
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -522,7 +522,7 @@ class ContainerModule(nn.Module):
         for layer in self._layers:
             if layer is not None:
                 out = layer(out)
-        return cast(torch.Tensor, out)
+        return out
 
 
 class ContainerChildModule(nn.Module):
@@ -574,12 +574,12 @@ class AutoEncoder(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = cast(torch.Tensor, self.encoder(x))
+        x = self.encoder(x)
         unpooled_shape = x.size()
-        x, indices = cast(tuple[torch.Tensor, torch.Tensor], self.pool(x))
+        x, indices = self.pool(x)
         # Note: you cannot use keyword argument `input=x` in this function.
-        x = cast(torch.Tensor, self.unpool(x, indices=indices, output_size=unpooled_shape))
-        x = cast(torch.Tensor, self.decode(x))
+        x = self.unpool(x, indices=indices, output_size=unpooled_shape)
+        x = self.decode(x)
         return x
 
 
@@ -591,13 +591,8 @@ class PartialJITModel(nn.Module):
         self.conv1 = nn.Conv2d(1, 10, kernel_size=5)
         self.conv2 = nn.Conv2d(10, 20, kernel_size=5)
         self.conv2_drop = nn.Dropout2d(0.3)
-        jit_script = getattr(torch.jit, "script", None)
-        if jit_script is None:
-            self.fc1 = nn.Linear(320, 50)
-            self.fc2 = nn.Linear(50, 10)
-        else:
-            self.fc1 = jit_script(nn.Linear(320, 50))
-            self.fc2 = jit_script(nn.Linear(50, 10))
+        self.fc1 = torch.jit.script(nn.Linear(320, 50))
+        self.fc2 = torch.jit.script(nn.Linear(50, 10))
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -605,8 +600,7 @@ class PartialJITModel(nn.Module):
         x = F.relu(F.max_pool2d(self.conv2_drop(self.conv2(x)), 2))
         x = x.view(-1, 320)
         x = F.relu(self.fc1(x))
-        x = self.fc2(x)  # ty: ignore[unsound-assignment]
-        return F.log_softmax(x, dim=1)
+        return F.log_softmax(self.fc2(x), dim=1)
 
 
 class MixedTrainableParameters(nn.Module):
@@ -642,10 +636,10 @@ class MixedTrainable(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = cast(torch.Tensor, self.fully_trainable(x))
-        x = cast(torch.Tensor, self.partially_trainable(x))
-        x = cast(torch.Tensor, self.non_trainable(x))
-        x = cast(torch.Tensor, self.dropout(x))
+        x = self.fully_trainable(x)
+        x = self.partially_trainable(x)
+        x = self.non_trainable(x)
+        x = self.dropout(x)
         return x
 
 
@@ -662,7 +656,7 @@ class ReuseLinear(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, self.model(x))
+        return self.model(x)
 
 
 class ReuseLinearExtended(nn.Module):
@@ -678,7 +672,7 @@ class ReuseLinearExtended(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, self.model(x))
+        return self.model(x)
 
 
 class ReuseReLU(nn.Module):
@@ -704,7 +698,7 @@ class ReuseReLU(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, self.model(x))
+        return self.model(x)
 
 
 class SharedModuleInNestedList(nn.Module):
@@ -725,7 +719,7 @@ class SharedModuleInNestedList(nn.Module):
         @override
         def forward(self, x: torch.Tensor) -> torch.Tensor:
             for layer in self.layers:
-                x = cast(torch.Tensor, self.act(layer(x)))
+                x = self.act(layer(x))
             return x
 
     def __init__(self) -> None:
@@ -738,7 +732,7 @@ class SharedModuleInNestedList(nn.Module):
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         for block in self.blocks:
-            x = cast(torch.Tensor, block(x))
+            x = block(x)
         return x
 
 
@@ -756,7 +750,7 @@ class TiedWeightsModel(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, self.head(self.embedding(x)))
+        return self.head(self.embedding(x))
 
 
 class PrunedLayerNameModel(nn.Module):
@@ -880,18 +874,18 @@ class RecursiveWithMissingLayers(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = cast(torch.Tensor, self.out_conv0(x))
+        x = self.out_conv0(x)
         x = torch.relu(self.out_bn0(x))
 
         for i in range(1, 4):
-            x = cast(torch.Tensor, self.block0[f"in_conv{i}"](x))
+            x = self.block0[f"in_conv{i}"](x)
             x = torch.relu(self.block0[f"in_bn{i}"](x))
 
         for i in range(4, 7):
-            x = cast(torch.Tensor, self.block1[f"in_conv{i}"](x))
+            x = self.block1[f"in_conv{i}"](x)
             x = torch.relu(self.block1[f"in_bn{i}"](x))
 
-        x = cast(torch.Tensor, self.out_conv7(x))
+        x = self.out_conv7(x)
         x = torch.relu(self.out_bn7(x))
         return x
 
@@ -906,7 +900,7 @@ class CNNModuleList(nn.Module):
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         for layer in self.ml:
-            x = cast(torch.Tensor, layer(x))
+            x = layer(x)
         return x
 
 
@@ -970,7 +964,7 @@ class SimpleRNN(nn.Module):
         if self.repeat_outside_loop:
             hx = self.projection(hx)
             hx = self.activation(hx)
-        return cast(torch.Tensor, hx)
+        return hx
 
 
 class MultiDeviceModel(nn.Module):
@@ -994,7 +988,7 @@ class MultiDeviceModel(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> Any:
-        x = cast(torch.Tensor, self.relu(self.net1(x.to(self.device1))))
+        x = self.relu(self.net1(x.to(self.device1)))
         return self.net2(x.to(self.device2))
 
 
@@ -1011,7 +1005,7 @@ class TensorKernelSizeConv(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, self.conv(x))
+        return self.conv(x)
 
 
 class ScalarTensorInputNet(nn.Module):
@@ -1026,7 +1020,7 @@ class ScalarTensorInputNet(nn.Module):
 
     @override
     def forward(self, x: torch.Tensor, scalar_t: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, self.linear(x) * scalar_t)
+        return self.linear(x) * scalar_t
 
 
 class CategoricalOutputModel(nn.Module):
@@ -1078,4 +1072,4 @@ class MixedTrainingModel(nn.Module):
         self.observed_modes = [module.training for module in self.modules()]
         if self.fail:
             raise ValueError("forward failed")
-        return cast(torch.Tensor, self.layers(x))  # type: ignore[no-any-return]
+        return self.layers(x)  # type: ignore[no-any-return]

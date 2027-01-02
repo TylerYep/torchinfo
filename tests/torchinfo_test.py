@@ -1,8 +1,7 @@
 import copy
 import sys
 from collections.abc import Callable
-from typing import Any, cast
-from typing import override
+from typing import Any, override
 
 import pytest
 import torch
@@ -159,11 +158,11 @@ def test_multiple_input_types() -> None:
     input_size = (1, 300)
     if torch.cuda.is_available():
         dtypes = [
-            torch.float32,
-            torch.int64,
+            torch.cuda.FloatTensor,  # type: ignore[attr-defined]
+            torch.cuda.LongTensor,  # type: ignore[attr-defined]
         ]
     else:
-        dtypes = [torch.float32, torch.int64]
+        dtypes = [torch.FloatTensor, torch.LongTensor]
 
     results = summary(model, input_size=[input_size, input_size], dtypes=dtypes)
 
@@ -536,7 +535,7 @@ def test_sparse_input(coalesced: bool) -> None:
 
         @override
         def forward(self, x: torch.Tensor, adj: torch.Tensor) -> torch.Tensor:
-            out: torch.Tensor = cast(torch.Tensor, self.gc2(torch.relu(self.gc1(x, adj)), adj))
+            out: torch.Tensor = self.gc2(torch.relu(self.gc1(x, adj)), adj)
             return out
 
     features = torch.randn(10, 16)
@@ -913,7 +912,7 @@ def test_embedding_mult_adds() -> None:
 
         @override
         def forward(self, x: torch.Tensor) -> torch.Tensor:
-            output: torch.Tensor = cast(torch.Tensor, self.linear(self.embedding(x).mean(dim=1)))
+            output: torch.Tensor = self.linear(self.embedding(x).mean(dim=1))
             return output
 
     metrics = summary(
@@ -939,7 +938,7 @@ class PackedGRU(nn.Module):
     @override
     def forward(self, x: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
         out, _ = self.gru(pack_padded_sequence(x, lengths))
-        data: torch.Tensor = cast(torch.Tensor, out.data)
+        data: torch.Tensor = out.data
         return data
 
 

@@ -1,8 +1,7 @@
 from collections import UserDict
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
-from typing import Any, cast
-from typing import override
+from typing import Any, override
 
 import pytest
 import torch
@@ -25,7 +24,7 @@ class KeywordModel(nn.Module):
     def forward(
         self, x: torch.Tensor, mask: torch.Tensor, *, bias: torch.Tensor
     ) -> torch.Tensor:
-        result: torch.Tensor = cast(torch.Tensor, self.linear(x * mask) + bias)
+        result: torch.Tensor = self.linear(x * mask) + bias
         return result
 
 

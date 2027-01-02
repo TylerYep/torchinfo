@@ -1,4 +1,4 @@
-from typing import cast, override
+from typing import override
 
 import pytest
 import torch
@@ -68,7 +68,7 @@ def test_failed_keyword_device_transfer_does_not_leave_hooks() -> None:
 
         @override
         def forward(self, x: torch.Tensor, *, bias: torch.Tensor) -> torch.Tensor:
-            result: torch.Tensor = cast(torch.Tensor, self.linear(x))
+            result: torch.Tensor = self.linear(x)
             return result + bias
 
     model = KeywordModel()
