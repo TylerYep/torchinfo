@@ -17,22 +17,22 @@ jobs:
         python-version: ["3.12", "3.13", "3.14"]
         pytorch-version: ["2.11"]
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
     - name: Install uv and set the python version
-      uses: astral-sh/setup-uv@v6
+      uses: astral-sh/setup-uv@v10.4.2
       with:
         python-version: ${{ matrix.python-version }}
     - name: Install dependencies
       run: |
         uv add torch==${{ matrix.pytorch-version }}
         uv sync
-    - name: mypy
+    - name: ty
       if: ${{ matrix.pytorch-version == '2.11' }}
       run: |
-        uv run mypy --install-types --non-interactive .
+        uv run ty check
     - name: pytest
       if: ${{ matrix.pytorch-version == '2.11' }}
       run: |
         uv run pytest --cov=torchinfo --cov-report= --durations=0
     - name: codecov
-      uses: codecov/codecov-action@v5
+      uses: codecov/codecov-action@v7
