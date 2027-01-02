@@ -270,7 +270,7 @@ def test_formatting_options() -> None:
 
 def test_jit() -> None:
     model = LinearModel()
-    model_jit = torch.jit.script(model)  # ty: ignore[missing-attribute]
+    model_jit = torch.jit.script(model)
     x = torch.randn(64, 128)
 
     regular_model = summary(model, input_data=x)
@@ -280,7 +280,7 @@ def test_jit() -> None:
 
 
 def test_partial_jit() -> None:
-    model_jit = torch.jit.script(PartialJITModel())  # ty: ignore[missing-attribute]
+    model_jit = torch.jit.script(PartialJITModel())
 
     summary(model_jit, input_data=torch.randn(2, 1, 28, 28))
 
