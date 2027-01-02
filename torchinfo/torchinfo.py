@@ -624,9 +624,9 @@ def get_correct_input_sizes(input_size: INPUT_SIZE_TYPE) -> CORRECTED_INPUT_SIZE
     if isinstance(input_size, list) and isinstance(input_size[0], int):
         return [tuple(input_size)]
     if isinstance(input_size, list):
-        return cast(CORRECTED_INPUT_SIZE_TYPE, input_size)
+        return cast("CORRECTED_INPUT_SIZE_TYPE", input_size)
     if isinstance(input_size, tuple) and isinstance(input_size[0], (list, tuple)):
-        return cast(CORRECTED_INPUT_SIZE_TYPE, list(input_size))
+        return cast("CORRECTED_INPUT_SIZE_TYPE", list(input_size))
     return [input_size]
 
 

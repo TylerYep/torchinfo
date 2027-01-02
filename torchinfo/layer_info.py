@@ -208,7 +208,7 @@ class LayerInfo:
     @staticmethod
     def get_groups(module: nn.Module) -> int | None:
         if hasattr(module, "groups"):
-            return int(getattr(module, "groups"))
+            return int(module.groups)
         return None
 
     def get_layer_name(self, show_var_name: bool, show_depth: bool) -> str:
@@ -309,7 +309,7 @@ class LayerInfo:
             if name.startswith("parametrizations.") and is_parametrized(self.module):
                 name = name.split(".")[1]
                 # Reading the attribute would run the parametrization again.
-                parametrizations = getattr(self.module, "parametrizations")
+                parametrizations = self.module.parametrizations
                 parametrization = layers[id(parametrizations[name])]
                 cur_params = (
                     prod(parametrization.output_size) if parametrization.executed else 0
